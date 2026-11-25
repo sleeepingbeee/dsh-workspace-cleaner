@@ -13,6 +13,16 @@ desktop.ini
 *.swp
 *~
 
+# Windows reserved device names that credential prompts occasionally create
+CON
+PRN
+AUX
+NUL
+COM1
+COM2
+COM3
+LPT1
+
 # Local logs and scratch files
 *.log
 npm-debug.log*

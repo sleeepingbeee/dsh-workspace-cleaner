@@ -474,6 +474,39 @@ test('a workspace folds all its conversations, unfolded by default', async () =>
   }
 })
 
+test('the workspace row shows a folder glyph and the fold toggle sits on the left', async () => {
+  const view = await mountPage()
+  try {
+    const folderToggle = () =>
+      view.nodes().find((node) => node.type === 'button' && node.props.className === 'wscl-project-toggle')
+    const folderOf = (toggle) => toggle.children.find((child) => child && child.props && child.props.className === 'wscl-folder')
+
+    const toggle = folderToggle()
+    assert.ok(toggle, 'workspace toggle missing')
+    const glyph = folderOf(toggle).children[0]
+    assert.equal(glyph.type, 'svg')
+    // Unfolded: the open folder glyph is filled, closed: outline only.
+    assert.equal(glyph.props.fill, 'currentColor')
+
+    view.button('折叠这个工作区的全部对话').props.onClick()
+    view.flush()
+    assert.equal(folderOf(folderToggle()).children[0].props.fill, 'none')
+
+    view.button('展开这个工作区的全部对话').props.onClick()
+    view.flush()
+    view.expandAll()
+    const leads = view.nodes().filter((node) => node.props && node.props.className === 'wscl-session-lead')
+    assert.ok(leads.length > 0, 'session lead slot missing')
+    const rowToggle = leads
+      .flatMap((lead) => lead.children)
+      .find((child) => child && child.props && child.props['aria-label'] === '收起 2 个子对话')
+    assert.ok(rowToggle, 'sub-agent fold toggle is not in the left lead slot')
+    assert.equal(rowToggle.props.className, 'wscl-icon-button')
+  } finally {
+    view.restore()
+  }
+})
+
 test('sorting by size reorders the workspaces', async () => {
   const view = await mountPage()
   try {

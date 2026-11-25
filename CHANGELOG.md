@@ -24,9 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   updates live and `清空筛选` restores the full list. Ancestors of a hit stay
   visible so indentation survives.
 - Collapsible conversations at two levels: child conversations fold by default
-  and every workspace can fold all of its conversations from a `›` chevron in
-  the card head (unfolded by default). Both toggles are icon buttons with an
-  accessible `aria-label`; searching ignores folding.
+  and their `›` toggle now sits in the leading indent slot; every workspace card
+  carries a folder glyph that swaps for a rotating `›` chevron on hover, so it
+  folds all of its conversations the way the DSH sidebar does (unfolded by
+  default). Searching ignores folding.
 - Two independent sort selects: `工作区排序` orders the workspaces and
   `对话排序` orders the conversations, each offering
   `默认顺序 / 最近活跃 / 占用大小 / 名称`; the inventory carries `updatedAt`

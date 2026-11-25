@@ -27,7 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   and their `›` toggle now sits in the leading indent slot. Every workspace card
   shows a folder glyph next to a rotating `›` chevron: the folder opens and the
   chevron turns down when the workspace is expanded, the folder closes and the
-  chevron points right when it is folded (unfolded by default). The leading
+  chevron points right when it is folded (unfolded by default). The folder
+  glyphs are the exact `folder-open` / `folder-close` assets the DSH sidebar
+  ships, inlined as 16px SVG so no extra dependency is pulled in. The leading
   icons keep a wider gap from the checkbox so they never crowd it. Searching
   ignores folding.
 - Two independent sort selects: `工作区排序` orders the workspaces and

@@ -484,20 +484,22 @@ test('the workspace row shows a folder glyph and the fold toggle sits on the lef
     const toggle = folderToggle()
     assert.ok(toggle, 'workspace toggle missing')
     // The folder glyph and the chevron are visible side by side, not swapped.
-    const glyph = folderOf(toggle).children[0]
-    assert.equal(glyph.type, 'svg')
+    const htmlOf = (node) => node.props.dangerouslySetInnerHTML.__html
+    const openHtml = htmlOf(folderOf(toggle))
+    // The DSH sidebar glyphs are 16px and the open variant carries a soft fill.
+    assert.match(openHtml, /viewBox="0 0 16 16"/)
+    assert.match(openHtml, /opacity="0\.16"/)
     assert.ok(
       toggle.children.some((child) => child && child.props && String(child.props.className).includes('wscl-chevron')),
       'chevron should sit next to the folder glyph',
     )
-    const openPath = glyph.children[0].props.d
-    assert.match(openPath, /l-1\.7 5\.9/) // open lid variant
 
     view.button('折叠这个工作区的全部对话').props.onClick()
     view.flush()
-    const closedPath = folderOf(folderToggle()).children[0].children[0].props.d
-    assert.notEqual(closedPath, openPath)
-    assert.doesNotMatch(closedPath, /l-1\.7 5\.9/)
+    const closedHtml = htmlOf(folderOf(folderToggle()))
+    assert.notEqual(closedHtml, openHtml)
+    assert.match(closedHtml, /viewBox="0 0 16 16"/)
+    assert.doesNotMatch(closedHtml, /opacity="0\.16"/)
 
     view.button('展开这个工作区的全部对话').props.onClick()
     view.flush()

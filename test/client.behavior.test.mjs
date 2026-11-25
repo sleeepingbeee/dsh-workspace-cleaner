@@ -479,18 +479,25 @@ test('the workspace row shows a folder glyph and the fold toggle sits on the lef
   try {
     const folderToggle = () =>
       view.nodes().find((node) => node.type === 'button' && node.props.className === 'wscl-project-toggle')
-    const folderOf = (toggle) => toggle.children.find((child) => child && child.props && child.props.className === 'wscl-folder')
+    const folderOf = (toggle) => toggle.children.find((child) => child && child.props && String(child.props.className).includes('wscl-folder'))
 
     const toggle = folderToggle()
     assert.ok(toggle, 'workspace toggle missing')
+    // The folder glyph and the chevron are visible side by side, not swapped.
     const glyph = folderOf(toggle).children[0]
     assert.equal(glyph.type, 'svg')
-    // Unfolded: the open folder glyph is filled, closed: outline only.
-    assert.equal(glyph.props.fill, 'currentColor')
+    assert.ok(
+      toggle.children.some((child) => child && child.props && String(child.props.className).includes('wscl-chevron')),
+      'chevron should sit next to the folder glyph',
+    )
+    const openPath = glyph.children[0].props.d
+    assert.match(openPath, /l-1\.7 5\.9/) // open lid variant
 
     view.button('折叠这个工作区的全部对话').props.onClick()
     view.flush()
-    assert.equal(folderOf(folderToggle()).children[0].props.fill, 'none')
+    const closedPath = folderOf(folderToggle()).children[0].children[0].props.d
+    assert.notEqual(closedPath, openPath)
+    assert.doesNotMatch(closedPath, /l-1\.7 5\.9/)
 
     view.button('展开这个工作区的全部对话').props.onClick()
     view.flush()

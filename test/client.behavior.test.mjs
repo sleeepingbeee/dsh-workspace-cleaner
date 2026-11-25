@@ -41,7 +41,7 @@ const INVENTORY = {
       id: 'ws-b',
       title: '工作区 B',
       path: 'C:\\sandbox\\B',
-      bytes: 1024,
+      bytes: 4096,
       sessions: [{ id: 'main-2', title: '主对话二', subagent: false, fork: false, bytes: 200, children: [] }],
     },
   ],
@@ -240,6 +240,33 @@ async function mountPage() {
       assert.ok(node, `checkbox not found: ${label}`)
       return node
     },
+    /** Open every folded conversation so hidden sub-agent rows become visible. */
+    expandAll() {
+      for (const node of view.nodes()) {
+        if (node.type === 'button' && /^展开 \d+ 个子对话$/.test(textOf(node).trim())) {
+          node.props.onClick()
+          view.flush()
+          return view.expandAll()
+        }
+      }
+    },
+    search() {
+      const node = view.nodes().find((candidate) => candidate.props && candidate.props.className === 'wscl-search')
+      assert.ok(node, 'search input not found')
+      return node
+    },
+    sortSelect() {
+      const node = view.nodes().find((candidate) => candidate.type === 'select')
+      assert.ok(node, 'sort select not found')
+      return node
+    },
+    chip(label) {
+      const node = view.nodes().find(
+        (candidate) => candidate.type === 'button' && candidate.props.className === 'wscl-chip' && textOf(candidate).trim() === label,
+      )
+      assert.ok(node, `chip not found: ${label}`)
+      return node
+    },
     restore() {
       globalThis.fetch = previousFetch
     },
@@ -277,6 +304,7 @@ test('the header block stays outside the scrolling list', async () => {
 
 test('the row button selects and clears only that conversation sub-agents', async () => {
   const view = await mountPage()
+  view.expandAll()
   try {
     assert.match(view.text(), /(?<!取消)全选子代理（2）/)
     assert.equal(view.checkbox('子代理一').props.checked, false)
@@ -301,6 +329,7 @@ test('the row button selects and clears only that conversation sub-agents', asyn
 
 test('the row button clears only the sub-agents of a checked conversation', async () => {
   const view = await mountPage()
+  view.expandAll()
   try {
     view.checkbox('主对话一').props.onChange(true)
     view.flush()
@@ -324,6 +353,7 @@ test('the row button clears only the sub-agents of a checked conversation', asyn
 
 test('the row button unchecks a workspace that covered the sub-agents', async () => {
   const view = await mountPage()
+  view.expandAll()
   try {
     view.checkbox('工作区 A').props.onChange(true)
     view.flush()
@@ -344,6 +374,7 @@ test('the row button unchecks a workspace that covered the sub-agents', async ()
 
 test('the selection dialog counts the row-selected sub-agents', async () => {
   const view = await mountPage()
+  view.expandAll()
   try {
     view.button('全选子代理（2）').props.onClick()
     view.flush()
@@ -351,6 +382,89 @@ test('the selection dialog counts the row-selected sub-agents', async () => {
     view.flush()
     assert.match(view.text(), /2 个对话（会话记录、日志、投影缓存）/)
     assert.match(view.text(), /确认删除/)
+  } finally {
+    view.restore()
+  }
+})
+
+test('sub-agent rows are folded by default and expand on demand', async () => {
+  const view = await mountPage()
+  try {
+    assert.doesNotMatch(view.text(), /子代理一/)
+    view.button('展开 2 个子对话').props.onClick()
+    view.flush()
+    assert.match(view.text(), /子代理一/)
+    view.button('收起 2 个子对话').props.onClick()
+    view.flush()
+    assert.doesNotMatch(view.text(), /子代理一/)
+  } finally {
+    view.restore()
+  }
+})
+
+test('search keeps matching rows and their ancestors only', async () => {
+  const view = await mountPage()
+  try {
+    view.search().props.onChange({ target: { value: '子代理二' } })
+    view.flush()
+    assert.match(view.text(), /子代理二/)
+    // The ancestor stays visible so the indent of the hit survives.
+    assert.match(view.text(), /主对话一/)
+    assert.doesNotMatch(view.text(), /主对话二/)
+    assert.match(view.text(), /匹配 1 个对话/)
+  } finally {
+    view.restore()
+  }
+})
+
+test('the sub-agent chip lists every sub-agent row', async () => {
+  const view = await mountPage()
+  try {
+    view.chip('子代理').props.onClick()
+    view.flush()
+    assert.equal(view.chip('子代理').props['aria-pressed'], true)
+    assert.match(view.text(), /子代理一/)
+    assert.match(view.text(), /子代理二/)
+    assert.doesNotMatch(view.text(), /主对话二/)
+    assert.match(view.text(), /匹配 2 个对话/)
+  } finally {
+    view.restore()
+  }
+})
+
+test('clearing the filters restores the full list', async () => {
+  const view = await mountPage()
+  try {
+    view.chip('子代理').props.onClick()
+    view.flush()
+    assert.doesNotMatch(view.text(), /工作区 B/)
+    view.button('清空筛选').props.onClick()
+    view.flush()
+    assert.match(view.text(), /工作区 B/)
+    assert.doesNotMatch(view.text(), /匹配 \d+ 个对话/)
+  } finally {
+    view.restore()
+  }
+})
+
+test('sorting by size reorders the workspaces', async () => {
+  const view = await mountPage()
+  try {
+    assert.ok(view.text().indexOf('工作区 A') < view.text().indexOf('工作区 B'))
+    view.sortSelect().props.onChange({ target: { value: 'size' } })
+    view.flush()
+    assert.ok(view.text().indexOf('工作区 B') < view.text().indexOf('工作区 A'))
+  } finally {
+    view.restore()
+  }
+})
+
+test('an empty result set explains how to recover', async () => {
+  const view = await mountPage()
+  try {
+    view.search().props.onChange({ target: { value: '没有这样的对话' } })
+    view.flush()
+    assert.match(view.text(), /没有匹配的对话/)
   } finally {
     view.restore()
   }

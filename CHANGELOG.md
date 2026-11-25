@@ -19,14 +19,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   page fills the panel's content column and scrolls its own `.wscl-scroll`
   viewport, so only the workspace list moves. A sticky rule on the header stays
   as a fallback for a panel column that reports an auto height.
+- Search and filter bar: a text box matches workspace titles, paths, conversation
+  titles and ids; `空对话 / 子代理 / 已归档 / 运行中` chips stack, the match count
+  updates live and `清空筛选` restores the full list. Ancestors of a hit stay
+  visible so indentation survives.
+- Collapsible child conversations: rows with children fold by default and offer
+  `展开 N 个子对话` / `收起 N 个子对话`; searching ignores folding.
+- Sorting: `默认顺序 / 最近活跃 / 占用大小 / 名称` reorders workspaces and their
+  conversations; the inventory now carries `updatedAt` stamps for it.
 
 ### Documentation
 
-- README: documented the per-conversation sub-agent button, the pinned header
-  and the updated selection workflow; refreshed the page sketch.
+- README: documented the per-conversation sub-agent button, the pinned header,
+  the search/filter bar, folding and sorting; refreshed the page sketch and the
+  usage steps.
 - Added `test/client.behavior.test.mjs`, a sandbox hooks-runtime test for the
-  per-row sub-agent selection and the pinned/scrolling split; `npm test` now
-  runs it.
+  per-row sub-agent selection, the pinned/scrolling split, search, filters,
+  folding and sorting; `npm test` now runs it.
 
 - Rewrote `README.md`: npm-first install paths with version pins, quick start,
   page layout sketch, deletion pipeline and a "what is NOT deleted" section,

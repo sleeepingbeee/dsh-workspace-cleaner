@@ -252,6 +252,9 @@ async function mountPage() {
 test('the header block stays outside the scrolling list', async () => {
   assert.match(SOURCE, /\.wscl-root \{[^}]*height: 100%/)
   assert.match(SOURCE, /\.wscl-scroll \{[^}]*overflow-y: auto/)
+  // Double insurance: if the panel column ever reports an auto height, the
+  // sticky rule still pins the block against the panel's own scroll area.
+  assert.match(SOURCE, /\.wscl-sticky \{[^}]*position: sticky/)
   const view = await mountPage()
   try {
     const root = view.tree

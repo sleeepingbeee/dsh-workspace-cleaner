@@ -17,8 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - The page header (title, totals, DSH home) and the action bar (selection
   summary, refresh, delete) are pinned to the top of the settings panel: the
   page fills the panel's content column and scrolls its own `.wscl-scroll`
-  viewport, so only the workspace list moves and the pinning does not depend
-  on `position: sticky`.
+  viewport, so only the workspace list moves. A sticky rule on the header stays
+  as a fallback for a panel column that reports an auto height.
 
 ### Documentation
 

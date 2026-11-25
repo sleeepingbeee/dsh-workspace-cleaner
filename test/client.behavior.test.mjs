@@ -1,0 +1,329 @@
+/**
+ * Sandbox behavior tests for the settings page.
+ *
+ * A minimal hooks runtime drives the page component against a fake inventory, so
+ * batch sub-agent selection and the pinned header are asserted without a browser
+ * and without touching the real DSH home.
+ */
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { readFile } from 'node:fs/promises'
+
+const SOURCE = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8')
+
+const INVENTORY = {
+  ok: true,
+  home: 'C:\\sandbox\\.dsh',
+  totals: { workspaces: 2, sessions: 4, bytes: 4096, subagents: 2 },
+  warnings: [],
+  orphans: [],
+  workspaces: [
+    {
+      id: 'ws-a',
+      title: '工作区 A',
+      path: 'C:\\sandbox\\A',
+      bytes: 2048,
+      sessions: [
+        {
+          id: 'main-1',
+          title: '主对话一',
+          subagent: false,
+          fork: false,
+          bytes: 800,
+          children: [
+            { id: 'sub-1', title: '子代理一', subagent: true, fork: false, bytes: 100, children: [] },
+            { id: 'sub-2', title: '子代理二', subagent: true, fork: false, bytes: 100, children: [] },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'ws-b',
+      title: '工作区 B',
+      path: 'C:\\sandbox\\B',
+      bytes: 1024,
+      sessions: [{ id: 'main-2', title: '主对话二', subagent: false, fork: false, bytes: 200, children: [] }],
+    },
+  ],
+}
+
+function sameDeps(previous, next) {
+  if (previous === undefined || next === undefined) return false
+  return previous.length === next.length && previous.every((value, index) => Object.is(value, next[index]))
+}
+
+/** Minimal React hooks runtime: persistent slots, one cursor per render pass. */
+function createRuntime() {
+  const slots = []
+  let cursor = 0
+  let dirty = false
+  let pendingEffects = []
+
+  const api = {
+    createElement(type, props, ...children) {
+      return { type, props: props ?? {}, children: children.flat(Infinity) }
+    },
+    Fragment: 'fragment',
+    useState(initial) {
+      const index = cursor++
+      if (!(index in slots)) {
+        slots[index] = { kind: 'state', value: typeof initial === 'function' ? initial() : initial }
+      }
+      const slot = slots[index]
+      const set = (next) => {
+        const value = typeof next === 'function' ? next(slot.value) : next
+        if (Object.is(value, slot.value)) return
+        slot.value = value
+        dirty = true
+      }
+      return [slot.value, set]
+    },
+    useEffect(effect, deps) {
+      const index = cursor++
+      const previous = slots[index]
+      const changed = previous === undefined || previous.kind !== 'effect' || !sameDeps(previous.deps, deps)
+      slots[index] = { kind: 'effect', deps }
+      if (changed) pendingEffects.push(effect)
+    },
+    useMemo(factory, deps) {
+      const index = cursor++
+      const previous = slots[index]
+      if (previous === undefined || previous.kind !== 'memo' || !sameDeps(previous.deps, deps)) {
+        slots[index] = { kind: 'memo', deps, value: factory() }
+      }
+      return slots[index].value
+    },
+    useCallback(fn, deps) {
+      return api.useMemo(() => fn, deps)
+    },
+    useRef(value) {
+      const index = cursor++
+      if (!(index in slots)) slots[index] = { kind: 'ref', current: value }
+      return slots[index]
+    },
+  }
+
+  return {
+    api,
+    begin() {
+      cursor = 0
+      pendingEffects = []
+      dirty = false
+    },
+    end() {
+      return pendingEffects
+    },
+    isDirty: () => dirty,
+  }
+}
+
+function textOf(node) {
+  if (node === null || node === undefined || node === false || node === true) return ''
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(textOf).join(' ')
+  if (typeof node === 'object' && Array.isArray(node.children)) return textOf(node.children)
+  return ''
+}
+
+function collect(node, out = []) {
+  if (node === null || node === undefined || typeof node !== 'object') return out
+  if (Array.isArray(node)) {
+    for (const child of node) collect(child, out)
+    return out
+  }
+  out.push(node)
+  collect(node.children, out)
+  return out
+}
+
+function withFakeDom(run) {
+  const fakeDocument = {
+    head: { append() {}, appendChild() {} },
+    querySelector() {
+      return null
+    },
+    createElement() {
+      const attributes = new Map()
+      return {
+        textContent: '',
+        setAttribute: (name, value) => attributes.set(name, value),
+        getAttribute: (name) => attributes.get(name),
+      }
+    },
+  }
+  const fakeWindow = {
+    __ModuleLoader__: { load() {} },
+    document: fakeDocument,
+    navigator: { language: 'zh-CN' },
+    addEventListener() {},
+    setTimeout,
+  }
+  const previousWindow = globalThis.window
+  const previousDocument = globalThis.document
+  globalThis.window = fakeWindow
+  globalThis.document = fakeDocument
+  try {
+    return run(fakeWindow, fakeDocument)
+  } finally {
+    globalThis.window = previousWindow
+    globalThis.document = previousDocument
+  }
+}
+
+/** Mount the page against INVENTORY and return inspection helpers. */
+async function mountPage() {
+  const runtime = createRuntime()
+  let loaded = null
+  withFakeDom((fakeWindow, fakeDocument) => {
+    fakeWindow.__ModuleLoader__.load = (definition) => {
+      loaded = definition
+    }
+    new Function('window', 'document', 'navigator', SOURCE)(fakeWindow, fakeDocument, fakeWindow.navigator)
+  })
+  assert.ok(loaded, 'client.js must register with the module loader')
+
+  const module = loaded.factory(() => runtime.api)
+  let page = null
+  module.apply({
+    slots: {
+      inject: (key, callback) => callback(),
+      register: (entry, component) => {
+        page = component
+        return () => {}
+      },
+    },
+  })
+  assert.equal(typeof page, 'function')
+
+  const previousFetch = globalThis.fetch
+  globalThis.fetch = async (input) => {
+    assert.match(String(input), /\/inventory$/)
+    return { ok: true, status: 200, json: async () => INVENTORY }
+  }
+
+  let tree
+  const render = () => {
+    runtime.begin()
+    tree = page({})
+    for (const effect of runtime.end()) effect()
+  }
+  render()
+
+  const view = {
+    get tree() {
+      return tree
+    },
+    text() {
+      return textOf(tree)
+    },
+    nodes() {
+      return collect(tree)
+    },
+    async settle() {
+      for (let round = 0; round < 3; round += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        for (let pass = 0; pass < 20 && runtime.isDirty(); pass += 1) render()
+      }
+    },
+    flush() {
+      for (let pass = 0; pass < 20 && runtime.isDirty(); pass += 1) render()
+    },
+    button(label) {
+      const node = view.nodes().find((candidate) => candidate.type === 'button' && textOf(candidate).includes(label))
+      assert.ok(node, `button not found: ${label}\nrendered: ${view.text()}`)
+      return node
+    },
+    checkbox(label) {
+      const node = view.nodes().find(
+        (candidate) => candidate.props && candidate.props.label === label && 'checked' in candidate.props,
+      )
+      assert.ok(node, `checkbox not found: ${label}`)
+      return node
+    },
+    restore() {
+      globalThis.fetch = previousFetch
+    },
+  }
+
+  await view.settle()
+  return view
+}
+
+test('the header block is wrapped in a sticky container', async () => {
+  assert.match(SOURCE, /\.wscl-sticky \{[^}]*position: sticky/)
+  const view = await mountPage()
+  try {
+    const root = view.tree
+    assert.equal(root.props.className, 'wscl-root')
+    const sticky = root.children[0]
+    assert.equal(sticky.props.className, 'wscl-sticky')
+    const stickyText = textOf(sticky)
+    assert.match(stickyText, /工作区与对话清理/)
+    assert.match(stickyText, /选择子代理（2）/)
+    assert.match(stickyText, /删除所选/)
+    // The scrollable list stays outside the pinned block.
+    const body = root.children[2]
+    assert.doesNotMatch(textOf(body), /删除所选/)
+  } finally {
+    view.restore()
+  }
+})
+
+test('batch button selects and clears every sub-agent conversation', async () => {
+  const view = await mountPage()
+  try {
+    assert.match(view.text(), /选择子代理（2）/)
+    view.checkbox('子代理一')
+    assert.equal(view.checkbox('子代理一').props.checked, false)
+
+    view.button('选择子代理（2）').props.onClick()
+    view.flush()
+    assert.match(view.text(), /已选 0 个工作区、2 个对话/)
+    assert.equal(view.checkbox('子代理一').props.checked, true)
+    assert.equal(view.checkbox('子代理二').props.checked, true)
+    assert.equal(view.checkbox('主对话一').props.checked, false)
+    assert.match(view.text(), /取消选择子代理（2）/)
+
+    view.button('取消选择子代理（2）').props.onClick()
+    view.flush()
+    assert.match(view.text(), /已选 0 个工作区、0 个对话/)
+    assert.equal(view.checkbox('子代理一').props.checked, false)
+    assert.match(view.text(), /选择子代理（2）/)
+  } finally {
+    view.restore()
+  }
+})
+
+test('batch selection unchecks a workspace that covered the sub-agents', async () => {
+  const view = await mountPage()
+  try {
+    view.checkbox('工作区 A').props.onChange(true)
+    view.flush()
+    assert.equal(view.checkbox('工作区 A').props.checked, true)
+    assert.equal(view.checkbox('子代理一').props.disabled, true)
+
+    view.button('选择子代理（2）').props.onClick()
+    view.flush()
+    assert.equal(view.checkbox('工作区 A').props.checked, false)
+    assert.equal(view.checkbox('子代理一').props.disabled, false)
+    assert.equal(view.checkbox('子代理一').props.checked, true)
+    assert.equal(view.checkbox('子代理二').props.checked, true)
+    assert.match(view.text(), /已选 0 个工作区、2 个对话/)
+  } finally {
+    view.restore()
+  }
+})
+
+test('the selection dialog counts the batch-selected sub-agents', async () => {
+  const view = await mountPage()
+  try {
+    view.button('选择子代理（2）').props.onClick()
+    view.flush()
+    view.button('删除所选').props.onClick()
+    view.flush()
+    assert.match(view.text(), /2 个对话（会话记录、日志、投影缓存）/)
+    assert.match(view.text(), /确认删除/)
+  } finally {
+    view.restore()
+  }
+})

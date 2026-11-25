@@ -6,7 +6,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Batch sub-agent selection: the toolbar button `选择子代理（N）` / `Select
+  sub-agents (N)` checks every sub-agent conversation in the inventory in one
+  click and clears them on the second click. It unchecks workspaces that were
+  checked as a whole and parents that were checked on their own, so a sub-agent
+  is never submitted together with the parent that already deletes it.
+- The page header (title, totals, DSH home) and the action bar (selection
+  summary, batch button, refresh, delete) are pinned to the top of the settings
+  panel: `position: sticky` inside the panel's scrolling section keeps them
+  visible while the workspace list scrolls.
+
 ### Documentation
+
+- README: documented the batch sub-agent button, the pinned header and the
+  updated selection workflow; refreshed the page sketch.
+- Added `test/client.behavior.test.mjs`, a sandbox hooks-runtime test for the
+  batch selection and the sticky wrapper; `npm test` now runs it.
 
 - Rewrote `README.md`: npm-first install paths with version pins, quick start,
   page layout sketch, deletion pipeline and a "what is NOT deleted" section,

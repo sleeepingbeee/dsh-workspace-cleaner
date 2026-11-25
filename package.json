@@ -47,7 +47,7 @@
   },
   "scripts": {
     "check": "node --check lib/index.js && node --check lib/store.js && node --check lib/client.js",
-    "test": "node test/package.test.mjs && node test/store.test.mjs && node test/http.test.mjs && node test/client.smoke.test.mjs"
+    "test": "node test/package.test.mjs && node test/store.test.mjs && node test/http.test.mjs && node test/client.smoke.test.mjs && node test/client.behavior.test.mjs"
   },
   "dsh": {
     "bundle": {

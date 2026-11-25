@@ -23,16 +23,18 @@ const INVENTORY = {
       title: '工作区 A',
       path: 'C:\\sandbox\\A',
       bytes: 2048,
+      updatedAt: 5000,
       sessions: [
         {
           id: 'main-1',
           title: '主对话一',
+          updatedAt: 1000,
           subagent: false,
           fork: false,
           bytes: 800,
           children: [
-            { id: 'sub-1', title: '子代理一', subagent: true, fork: false, bytes: 100, children: [] },
-            { id: 'sub-2', title: '子代理二', subagent: true, fork: false, bytes: 100, children: [] },
+            { id: 'sub-1', title: '子代理一', updatedAt: 1000, subagent: true, fork: false, bytes: 100, children: [] },
+            { id: 'sub-2', title: '子代理二', updatedAt: 3000, subagent: true, fork: false, bytes: 100, children: [] },
           ],
         },
       ],
@@ -42,6 +44,7 @@ const INVENTORY = {
       title: '工作区 B',
       path: 'C:\\sandbox\\B',
       bytes: 4096,
+      updatedAt: 2000,
       sessions: [{ id: 'main-2', title: '主对话二', subagent: false, fork: false, bytes: 200, children: [] }],
     },
   ],
@@ -465,6 +468,26 @@ test('an empty result set explains how to recover', async () => {
     view.search().props.onChange({ target: { value: '没有这样的对话' } })
     view.flush()
     assert.match(view.text(), /没有匹配的对话/)
+  } finally {
+    view.restore()
+  }
+})
+
+test('the sort key orders workspaces first and conversations second', async () => {
+  const view = await mountPage()
+  try {
+    view.expandAll()
+    const at = (label) => view.text().indexOf(label)
+    // Default order: workspace A, then workspace B; sub-agent one before two.
+    assert.ok(at('工作区 A') < at('工作区 B'))
+    assert.ok(at('子代理一') < at('子代理二'))
+
+    view.sortSelect().props.onChange({ target: { value: 'recent' } })
+    view.flush()
+    // Same key, second level: conversations inside a workspace get re-sorted.
+    assert.ok(at('子代理二') < at('子代理一'))
+    // Same key, first level: workspaces get re-sorted too.
+    assert.ok(at('工作区 A') < at('工作区 B'))
   } finally {
     view.restore()
   }

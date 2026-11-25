@@ -25,14 +25,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   visible so indentation survives.
 - Collapsible child conversations: rows with children fold by default and offer
   `展开 N 个子对话` / `收起 N 个子对话`; searching ignores folding.
-- Sorting: `默认顺序 / 最近活跃 / 占用大小 / 名称` reorders workspaces and their
-  conversations; the inventory now carries `updatedAt` stamps for it.
+- Two-level sorting: `默认顺序 / 最近活跃 / 占用大小 / 名称` orders the workspaces
+  first and then the conversations (children included) of each workspace with
+  the same key; the inventory now carries `updatedAt` stamps for it.
 
 ### Documentation
 
 - README: documented the per-conversation sub-agent button, the pinned header,
-  the search/filter bar, folding and sorting; refreshed the page sketch and the
-  usage steps.
+  the search/filter bar, folding and two-level sorting; refreshed the page
+  sketch and the usage steps.
 - Added `test/client.behavior.test.mjs`, a sandbox hooks-runtime test for the
   per-row sub-agent selection, the pinned/scrolling split, search, filters,
   folding and sorting; `npm test` now runs it.

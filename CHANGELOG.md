@@ -23,11 +23,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   titles and ids; `空对话 / 子代理 / 已归档 / 运行中` chips stack, the match count
   updates live and `清空筛选` restores the full list. Ancestors of a hit stay
   visible so indentation survives.
-- Collapsible child conversations: rows with children fold by default and offer
-  `展开 N 个子对话` / `收起 N 个子对话`; searching ignores folding.
-- Two-level sorting: `默认顺序 / 最近活跃 / 占用大小 / 名称` orders the workspaces
-  first and then the conversations (children included) of each workspace with
-  the same key; the inventory now carries `updatedAt` stamps for it.
+- Collapsible conversations at two levels: child conversations fold by default
+  and every workspace can fold all of its conversations from a `›` chevron in
+  the card head (unfolded by default). Both toggles are icon buttons with an
+  accessible `aria-label`; searching ignores folding.
+- Two independent sort selects: `工作区排序` orders the workspaces and
+  `对话排序` orders the conversations, each offering
+  `默认顺序 / 最近活跃 / 占用大小 / 名称`; the inventory carries `updatedAt`
+  stamps for it. Card borders use a deeper separator for easier scanning.
 
 ### Documentation
 

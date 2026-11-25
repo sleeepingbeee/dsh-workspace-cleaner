@@ -232,7 +232,13 @@ async function mountPage() {
       for (let pass = 0; pass < 20 && runtime.isDirty(); pass += 1) render()
     },
     button(label) {
-      const node = view.nodes().find((candidate) => candidate.type === 'button' && textOf(candidate).includes(label))
+      // Icon buttons carry no text: the visible affordance is the chevron, so
+      // fall back to the aria-label that names the action.
+      const node = view.nodes().find(
+        (candidate) =>
+          candidate.type === 'button' &&
+          (textOf(candidate).includes(label) || String(candidate.props['aria-label'] ?? '').includes(label)),
+      )
       assert.ok(node, `button not found: ${label}\nrendered: ${view.text()}`)
       return node
     },
@@ -246,7 +252,7 @@ async function mountPage() {
     /** Open every folded conversation so hidden sub-agent rows become visible. */
     expandAll() {
       for (const node of view.nodes()) {
-        if (node.type === 'button' && /^展开 \d+ 个子对话$/.test(textOf(node).trim())) {
+        if (node.type === 'button' && /^展开 \d+ 个子对话$/.test(String(node.props['aria-label'] ?? '').trim())) {
           node.props.onClick()
           view.flush()
           return view.expandAll()
@@ -258,10 +264,12 @@ async function mountPage() {
       assert.ok(node, 'search input not found')
       return node
     },
-    sortSelect() {
-      const node = view.nodes().find((candidate) => candidate.type === 'select')
-      assert.ok(node, 'sort select not found')
-      return node
+    sortSelect(label) {
+      const node = view
+        .nodes()
+        .find((candidate) => candidate.props && candidate.props.className === 'wscl-sort' && textOf(candidate).includes(label))
+      assert.ok(node, `sort select not found: ${label}`)
+      return node.children.find((child) => child && child.type === 'select')
     },
     chip(label) {
       const node = view.nodes().find(
@@ -450,11 +458,27 @@ test('clearing the filters restores the full list', async () => {
   }
 })
 
+test('a workspace folds all its conversations, unfolded by default', async () => {
+  const view = await mountPage()
+  try {
+    assert.match(view.text(), /主对话一/)
+    view.button('折叠这个工作区的全部对话').props.onClick()
+    view.flush()
+    assert.doesNotMatch(view.text(), /主对话一/)
+    assert.match(view.text(), /已折叠 3 个对话/)
+    view.button('展开这个工作区的全部对话').props.onClick()
+    view.flush()
+    assert.match(view.text(), /主对话一/)
+  } finally {
+    view.restore()
+  }
+})
+
 test('sorting by size reorders the workspaces', async () => {
   const view = await mountPage()
   try {
     assert.ok(view.text().indexOf('工作区 A') < view.text().indexOf('工作区 B'))
-    view.sortSelect().props.onChange({ target: { value: 'size' } })
+    view.sortSelect('工作区排序').props.onChange({ target: { value: 'size' } })
     view.flush()
     assert.ok(view.text().indexOf('工作区 B') < view.text().indexOf('工作区 A'))
   } finally {
@@ -482,12 +506,16 @@ test('the sort key orders workspaces first and conversations second', async () =
     assert.ok(at('工作区 A') < at('工作区 B'))
     assert.ok(at('子代理一') < at('子代理二'))
 
-    view.sortSelect().props.onChange({ target: { value: 'recent' } })
+    // Both levels are independent selects, each with its own key.
+    view.sortSelect('对话排序').props.onChange({ target: { value: 'recent' } })
     view.flush()
-    // Same key, second level: conversations inside a workspace get re-sorted.
     assert.ok(at('子代理二') < at('子代理一'))
-    // Same key, first level: workspaces get re-sorted too.
     assert.ok(at('工作区 A') < at('工作区 B'))
+
+    view.sortSelect('工作区排序').props.onChange({ target: { value: 'size' } })
+    view.flush()
+    assert.ok(at('工作区 B') < at('工作区 A'))
+    assert.ok(at('子代理二') < at('子代理一'))
   } finally {
     view.restore()
   }

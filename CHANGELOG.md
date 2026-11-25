@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 
 - Per-conversation sub-agent selection: every conversation that spawned
-  sub-agents carries a `选子代理（N）` / `Sub-agents (N)` button on its row. It
+  sub-agents carries a `全选子代理（N）` / `Select all sub-agents (N)` button on its row. It
   checks only that conversation's sub-agents (and unchecks them on the second
   click). The conversation itself is never checked — it would delete its
   sub-agents anyway — and a workspace checked as a whole is unchecked so the

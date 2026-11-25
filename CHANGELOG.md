@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.0] - 2026-11-25
 
 ### Added
 
@@ -45,6 +45,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Added `test/client.behavior.test.mjs`, a sandbox hooks-runtime test for the
   per-row sub-agent selection, the pinned/scrolling split, search, filters,
   folding and sorting; `npm test` now runs it.
+- Rewrote `README.md` in plain, first-person Chinese, dropped the AI-ish
+  phrasing, and cut the install/usage sections down to what a new user needs.
+- Added `.github/workflows/ci.yml` so `npm run check` and `npm test` run on every
+  push and pull request (Node 22).
 
 - Rewrote `README.md`: npm-first install paths with version pins, quick start,
   page layout sketch, deletion pipeline and a "what is NOT deleted" section,

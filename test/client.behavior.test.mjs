@@ -249,52 +249,77 @@ async function mountPage() {
   return view
 }
 
-test('the header block is wrapped in a sticky container', async () => {
-  assert.match(SOURCE, /\.wscl-sticky \{[^}]*position: sticky/)
+test('the header block stays outside the scrolling list', async () => {
+  assert.match(SOURCE, /\.wscl-root \{[^}]*height: 100%/)
+  assert.match(SOURCE, /\.wscl-scroll \{[^}]*overflow-y: auto/)
   const view = await mountPage()
   try {
     const root = view.tree
     assert.equal(root.props.className, 'wscl-root')
-    const sticky = root.children[0]
-    assert.equal(sticky.props.className, 'wscl-sticky')
-    const stickyText = textOf(sticky)
-    assert.match(stickyText, /工作区与对话清理/)
-    assert.match(stickyText, /选择子代理（2）/)
-    assert.match(stickyText, /删除所选/)
-    // The scrollable list stays outside the pinned block.
-    const body = root.children[2]
-    assert.doesNotMatch(textOf(body), /删除所选/)
+    const head = root.children[0]
+    assert.equal(head.props.className, 'wscl-sticky')
+    const headText = textOf(head)
+    assert.match(headText, /工作区与对话清理/)
+    assert.match(headText, /已选 0 个工作区、0 个对话/)
+    assert.match(headText, /删除所选/)
+    // The scrolling viewport owns the list; the pinned block never scrolls.
+    const scroll = root.children[1]
+    assert.equal(scroll.props.className, 'wscl-scroll')
+    assert.match(textOf(scroll), /工作区 A/)
+    assert.doesNotMatch(textOf(scroll), /删除所选/)
   } finally {
     view.restore()
   }
 })
 
-test('batch button selects and clears every sub-agent conversation', async () => {
+test('the row button selects and clears only that conversation sub-agents', async () => {
   const view = await mountPage()
   try {
-    assert.match(view.text(), /选择子代理（2）/)
-    view.checkbox('子代理一')
+    assert.match(view.text(), /选子代理（2）/)
     assert.equal(view.checkbox('子代理一').props.checked, false)
 
-    view.button('选择子代理（2）').props.onClick()
+    view.button('选子代理（2）').props.onClick()
     view.flush()
     assert.match(view.text(), /已选 0 个工作区、2 个对话/)
     assert.equal(view.checkbox('子代理一').props.checked, true)
     assert.equal(view.checkbox('子代理二').props.checked, true)
     assert.equal(view.checkbox('主对话一').props.checked, false)
-    assert.match(view.text(), /取消选择子代理（2）/)
+    assert.match(view.text(), /取消子代理（2）/)
 
-    view.button('取消选择子代理（2）').props.onClick()
+    view.button('取消子代理（2）').props.onClick()
     view.flush()
     assert.match(view.text(), /已选 0 个工作区、0 个对话/)
     assert.equal(view.checkbox('子代理一').props.checked, false)
-    assert.match(view.text(), /选择子代理（2）/)
+    assert.match(view.text(), /选子代理（2）/)
   } finally {
     view.restore()
   }
 })
 
-test('batch selection unchecks a workspace that covered the sub-agents', async () => {
+test('the row button clears only the sub-agents of a checked conversation', async () => {
+  const view = await mountPage()
+  try {
+    view.checkbox('主对话一').props.onChange(true)
+    view.flush()
+    assert.equal(view.checkbox('主对话一').props.checked, true)
+    assert.equal(view.checkbox('子代理一').props.checked, true)
+
+    view.button('取消子代理（2）').props.onClick()
+    view.flush()
+    // Clearing the row button touches the sub-agents only: the conversation
+    // itself stays checked, so deleting it would still remove them, and the
+    // row checkbox turns indeterminate.
+    assert.match(view.text(), /已选 0 个工作区、1 个对话/)
+    assert.equal(view.checkbox('主对话一').props.checked, false)
+    assert.equal(view.checkbox('主对话一').props.indeterminate, true)
+    assert.equal(view.checkbox('子代理一').props.checked, false)
+    assert.match(view.text(), /选子代理（2）/)
+  } finally {
+    view.restore()
+  }
+})
+
+test('the row button unchecks a workspace that covered the sub-agents', async () => {
   const view = await mountPage()
   try {
     view.checkbox('工作区 A').props.onChange(true)
@@ -302,7 +327,7 @@ test('batch selection unchecks a workspace that covered the sub-agents', async (
     assert.equal(view.checkbox('工作区 A').props.checked, true)
     assert.equal(view.checkbox('子代理一').props.disabled, true)
 
-    view.button('选择子代理（2）').props.onClick()
+    view.button('选子代理（2）').props.onClick()
     view.flush()
     assert.equal(view.checkbox('工作区 A').props.checked, false)
     assert.equal(view.checkbox('子代理一').props.disabled, false)
@@ -314,10 +339,10 @@ test('batch selection unchecks a workspace that covered the sub-agents', async (
   }
 })
 
-test('the selection dialog counts the batch-selected sub-agents', async () => {
+test('the selection dialog counts the row-selected sub-agents', async () => {
   const view = await mountPage()
   try {
-    view.button('选择子代理（2）').props.onClick()
+    view.button('选子代理（2）').props.onClick()
     view.flush()
     view.button('删除所选').props.onClick()
     view.flush()

@@ -8,22 +8,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- Batch sub-agent selection: the toolbar button `选择子代理（N）` / `Select
-  sub-agents (N)` checks every sub-agent conversation in the inventory in one
-  click and clears them on the second click. It unchecks workspaces that were
-  checked as a whole and parents that were checked on their own, so a sub-agent
-  is never submitted together with the parent that already deletes it.
+- Per-conversation sub-agent selection: every conversation that spawned
+  sub-agents carries a `选子代理（N）` / `Sub-agents (N)` button on its row. It
+  checks only that conversation's sub-agents (and unchecks them on the second
+  click). The conversation itself is never checked — it would delete its
+  sub-agents anyway — and a workspace checked as a whole is unchecked so the
+  sub-agents stand on their own.
 - The page header (title, totals, DSH home) and the action bar (selection
-  summary, batch button, refresh, delete) are pinned to the top of the settings
-  panel: `position: sticky` inside the panel's scrolling section keeps them
-  visible while the workspace list scrolls.
+  summary, refresh, delete) are pinned to the top of the settings panel: the
+  page fills the panel's content column and scrolls its own `.wscl-scroll`
+  viewport, so only the workspace list moves and the pinning does not depend
+  on `position: sticky`.
 
 ### Documentation
 
-- README: documented the batch sub-agent button, the pinned header and the
-  updated selection workflow; refreshed the page sketch.
+- README: documented the per-conversation sub-agent button, the pinned header
+  and the updated selection workflow; refreshed the page sketch.
 - Added `test/client.behavior.test.mjs`, a sandbox hooks-runtime test for the
-  batch selection and the sticky wrapper; `npm test` now runs it.
+  per-row sub-agent selection and the pinned/scrolling split; `npm test` now
+  runs it.
 
 - Rewrote `README.md`: npm-first install paths with version pins, quick start,
   page layout sketch, deletion pipeline and a "what is NOT deleted" section,

@@ -633,3 +633,126 @@ test('request validation rejects bad ids, empty lists, unknown routes and bad JS
   const unknown = await call({ url: '/api/workspace-cleaner/nope' })
   assert.equal(unknown.status, 404)
 })
+
+/** Registry fake matching DSH 0.2: no `path` on a workspace, directories in its environment. */
+function createEnvironmentRegistry(state) {
+  return {
+    async list() {
+      return state.global.workspaceIds.map((id) => {
+        const row = state.tables.workspaces[id]
+        return {
+          id,
+          title: row.title,
+          defaultEnvironmentId: row.defaultEnvironmentId,
+          sessionIds: [...row.sessionIds],
+        }
+      })
+    },
+    environments: {
+      get(id) {
+        const row = state.tables.environments?.[id]
+        return row === undefined ? undefined : { id, ...row }
+      },
+    },
+    async archiveSession() {},
+    async delete() {},
+  }
+}
+
+test('GET /inventory reads every folder of a DSH 0.2 workspace from its environment', async () => {
+  const { home } = await createSandbox()
+  const folderA = join(home, 'workspace-a')
+  const folderB = join(home, 'workspace-b')
+  await mkdir(folderA, { recursive: true })
+  await mkdir(folderB, { recursive: true })
+  const state = {
+    unit: { name: 'workspace', version: 3 },
+    global: { initialized: true, defaultWorkspaceId: 'ws-a', workspaceIds: ['ws-a'], archivedSessionIds: [], pinnedSessionIds: [] },
+    tables: {
+      workspaces: {
+        'ws-a': { title: 'A', defaultEnvironmentId: 'env-a', sessionIds: ['session-aaa', 'session-bbb'] },
+      },
+      environments: {
+        'env-a': {
+          resources: [
+            { kind: 'dir', path: folderA },
+            { kind: 'dir', path: folderB },
+          ],
+          createdAt: 'x',
+          updatedAt: 'y',
+        },
+      },
+    },
+  }
+  await writeFile(store.workspaceStatePath(home), JSON.stringify(state, null, 2))
+  const call = await mount(home, { registry: createEnvironmentRegistry(state) })
+  const response = await call({ url: '/api/workspace-cleaner/inventory' })
+  assert.equal(response.status, 200)
+  const workspace = response.json.workspaces.find((item) => item.id === 'ws-a')
+  assert.equal(workspace.path, folderA, 'the first resource is the main directory')
+  assert.deepEqual(workspace.paths, [folderA, folderB])
+  assert.equal(workspace.missing, false, 'existing folders are never reported missing')
+  assert.deepEqual(workspace.missingPaths, [])
+  assert.deepEqual(workspace.folders, [
+    { path: folderA, exists: true },
+    { path: folderB, exists: true },
+  ])
+})
+
+test('GET /inventory marks only the folders that are missing', async () => {
+  const { home } = await createSandbox()
+  const folderA = join(home, 'workspace-a')
+  const gone = join(home, 'workspace-gone')
+  await mkdir(folderA, { recursive: true })
+  const state = {
+    global: { initialized: true, defaultWorkspaceId: 'ws-a', workspaceIds: ['ws-a'], archivedSessionIds: [], pinnedSessionIds: [] },
+    tables: {
+      workspaces: { 'ws-a': { title: 'A', defaultEnvironmentId: 'env-a', sessionIds: ['session-aaa'] } },
+      environments: {
+        'env-a': {
+          resources: [
+            { kind: 'dir', path: folderA },
+            { kind: 'dir', path: gone },
+          ],
+        },
+      },
+    },
+  }
+  await writeFile(store.workspaceStatePath(home), JSON.stringify(state, null, 2))
+  const call = await mount(home, { registry: createEnvironmentRegistry(state) })
+  const response = await call({ url: '/api/workspace-cleaner/inventory' })
+  const workspace = response.json.workspaces.find((item) => item.id === 'ws-a')
+  assert.equal(workspace.missing, false, 'one surviving folder keeps the workspace alive')
+  assert.deepEqual(workspace.missingPaths, [gone])
+  assert.deepEqual(workspace.folders, [
+    { path: folderA, exists: true },
+    { path: gone, exists: false },
+  ])
+})
+
+test('GET /inventory marks a workspace missing when every folder is gone', async () => {
+  const { home } = await createSandbox()
+  const goneA = join(home, 'gone-a')
+  const goneB = join(home, 'gone-b')
+  const state = {
+    global: { initialized: true, defaultWorkspaceId: 'ws-a', workspaceIds: ['ws-a'], archivedSessionIds: [], pinnedSessionIds: [] },
+    tables: {
+      workspaces: { 'ws-a': { title: 'A', defaultEnvironmentId: 'env-a', sessionIds: ['session-aaa'] } },
+      environments: {
+        'env-a': {
+          resources: [
+            { kind: 'dir', path: goneA },
+            { kind: 'dir', path: goneB },
+          ],
+        },
+      },
+    },
+  }
+  await writeFile(store.workspaceStatePath(home), JSON.stringify(state, null, 2))
+  const call = await mount(home, { registry: createEnvironmentRegistry(state) })
+  const response = await call({ url: '/api/workspace-cleaner/inventory' })
+  const workspace = response.json.workspaces.find((item) => item.id === 'ws-a')
+  assert.equal(workspace.missing, true)
+  assert.deepEqual(workspace.missingPaths, [goneA, goneB])
+  assert.equal(workspace.path, goneA)
+})

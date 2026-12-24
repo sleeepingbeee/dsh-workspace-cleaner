@@ -91,6 +91,7 @@ cmd /c rmdir "$env:USERPROFILE\.dsh\profiles\<profile>\node_modules\dsh-workspac
 ```text
 5. 删掉 storages/workspace.json 里该工作区那一行，以及 global.workspaceIds 里的 id
 6. 如果它是默认工作区，把 defaultWorkspaceId 也清掉
+7. 删掉只被它使用的 tables.environments 记录（DSH 0.2 起目录保存在环境里，一个工作区可以有多个文件夹）
 ```
 
 删空的 `sessions/<projectKey>/` 目录会被顺手移除。
@@ -98,7 +99,7 @@ cmd /c rmdir "$env:USERPROFILE\.dsh\profiles\<profile>\node_modules\dsh-workspac
 | 勾选对象 | 磁盘与状态变化 |
 | --- | --- |
 | 一条对话 | 该会话在所有项目目录下的 `session.v4.jsonl.zstd` 日志目录；`storages/session_projcache/sessions/<id>.json`（含 `.bak.*`）；工作区登记里的 session id；归档与置顶列表里的 id；广播 `api-session/removed` |
-| 一个工作区 | 以上操作作用于它的每条对话（含子 agent）；删除 `storages/workspace.json` 中的工作区行与 `global.workspaceIds` 里的 id；默认工作区还要清 `defaultWorkspaceId` |
+| 一个工作区 | 以上操作作用于它的每条对话（含子 agent）；删除 `storages/workspace.json` 中的工作区行与 `global.workspaceIds` 里的 id；默认工作区还要清 `defaultWorkspaceId`；删掉只属于它的环境记录（`tables.environments`） |
 
 ## 没删什么
 

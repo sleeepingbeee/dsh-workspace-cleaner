@@ -173,8 +173,8 @@ function withFakeDom(run) {
   }
 }
 
-/** Mount the page against INVENTORY and return inspection helpers. */
-async function mountPage() {
+/** Mount the page against an inventory (defaults to INVENTORY) and return inspection helpers. */
+async function mountPage(inventory = INVENTORY) {
   const runtime = createRuntime()
   let loaded = null
   withFakeDom((fakeWindow, fakeDocument) => {
@@ -201,7 +201,7 @@ async function mountPage() {
   const previousFetch = globalThis.fetch
   globalThis.fetch = async (input) => {
     assert.match(String(input), /\/inventory$/)
-    return { ok: true, status: 200, json: async () => INVENTORY }
+    return { ok: true, status: 200, json: async () => inventory }
   }
 
   let tree
@@ -558,6 +558,81 @@ test('the sort key orders workspaces first and conversations second', async () =
     view.flush()
     assert.ok(at('工作区 B') < at('工作区 A'))
     assert.ok(at('子代理二') < at('子代理一'))
+  } finally {
+    view.restore()
+  }
+})
+
+test('a workspace shows every folder and marks only the missing ones', async () => {
+  const inventory = {
+    ok: true,
+    home: 'C:\\sandbox\\.dsh',
+    totals: { workspaces: 1, sessions: 0, bytes: 0 },
+    warnings: [],
+    orphans: [],
+    workspaces: [
+      {
+        id: 'ws-multi',
+        title: '多目录工作区',
+        path: 'C:\\sandbox\\A',
+        paths: ['C:\\sandbox\\A', 'C:\\sandbox\\gone'],
+        folders: [
+          { path: 'C:\\sandbox\\A', exists: true },
+          { path: 'C:\\sandbox\\gone', exists: false },
+        ],
+        missing: false,
+        missingPaths: ['C:\\sandbox\\gone'],
+        bytes: 0,
+        updatedAt: 1000,
+        sessions: [],
+      },
+    ],
+  }
+  const view = await mountPage(inventory)
+  try {
+    const present = view.nodes().find((node) => node.props?.title === 'C:\\sandbox\\A')
+    assert.ok(present, 'the existing folder is rendered')
+    assert.equal(present.props.className, 'wscl-card-path')
+    const gone = view.nodes().find((node) => node.props?.title === 'C:\\sandbox\\gone')
+    assert.ok(gone, 'the missing folder is rendered')
+    assert.equal(gone.props.className, 'wscl-card-path wscl-path-missing')
+    assert.match(textOf(gone), /C:\\sandbox\\gone（目录缺失）/)
+    // Badges is a function component, so read its props rather than rendered spans.
+    const badgeTexts = view
+      .nodes()
+      .filter((node) => node.type?.name === 'Badges')
+      .flatMap((node) => node.props.items.map((item) => item.text))
+    assert.ok(badgeTexts.includes('部分目录缺失'), 'a partial miss gets its own badge')
+    assert.ok(!badgeTexts.includes('目录缺失'), 'the workspace is not reported wholly missing')
+  } finally {
+    view.restore()
+  }
+})
+
+test('search matches any folder of a workspace', async () => {
+  const inventory = {
+    ok: true,
+    home: 'C:\\sandbox\\.dsh',
+    totals: { workspaces: 1, sessions: 1, bytes: 0 },
+    warnings: [],
+    orphans: [],
+    workspaces: [
+      {
+        id: 'ws-multi',
+        title: '多目录工作区',
+        path: 'C:\\sandbox\\A',
+        paths: ['C:\\sandbox\\A', 'C:\\second'],
+        bytes: 0,
+        updatedAt: 1000,
+        sessions: [{ id: 'main-3', title: '第三条对话', subagent: false, fork: false, bytes: 0, children: [] }],
+      },
+    ],
+  }
+  const view = await mountPage(inventory)
+  try {
+    view.search().props.onChange({ target: { value: 'second' } })
+    view.flush()
+    assert.match(view.text(), /第三条对话/)
   } finally {
     view.restore()
   }

@@ -428,3 +428,78 @@ test('buildInventory flags empty conversations and prompt-derived titles', async
   const workspaceB = inventory.workspaces.find((workspace) => workspace.id === 'ws-b')
   assert.equal(workspaceB.sessions[0].titleFromPrompt, true, 'ccc is named from its first prompt')
 })
+
+test('summarizeWorkspaceState reads directories from the default environment', () => {
+  const raw = {
+    unit: { name: 'workspace', version: 3 },
+    global: { initialized: true, defaultWorkspaceId: 'ws-a', workspaceIds: ['ws-a'], archivedSessionIds: [], pinnedSessionIds: [] },
+    tables: {
+      workspaces: {
+        'ws-a': { title: 'multi', defaultEnvironmentId: 'env-a', sessionIds: ['s-1'], createdAt: 'x', updatedAt: 'y' },
+      },
+      environments: {
+        'env-a': {
+          resources: [
+            { kind: 'dir', path: 'D:\\workspace\\A' },
+            { kind: 'dir', path: 'D:\\workspace\\B' },
+          ],
+          createdAt: 'x',
+          updatedAt: 'y',
+        },
+      },
+    },
+  }
+  const summary = store.summarizeWorkspaceState(raw)
+  assert.equal(summary.workspaces.length, 1)
+  const workspace = summary.workspaces[0]
+  assert.equal(workspace.path, 'D:\\workspace\\A', 'the first resource is the main directory')
+  assert.deepEqual(workspace.paths, ['D:\\workspace\\A', 'D:\\workspace\\B'])
+  assert.equal(workspace.title, 'multi')
+})
+
+test('summarizeWorkspaceState keeps the legacy single path working', () => {
+  const summary = store.summarizeWorkspaceState({
+    global: { defaultWorkspaceId: 'ws-a', workspaceIds: ['ws-a'] },
+    tables: { workspaces: { 'ws-a': { path: 'D:\\workspace\\A', title: 'A', sessionIds: [] } } },
+  })
+  assert.equal(summary.workspaces[0].path, 'D:\\workspace\\A')
+  assert.deepEqual(summary.workspaces[0].paths, ['D:\\workspace\\A'])
+})
+
+test('summarizeWorkspaceState falls back to the legacy path when the environment is missing', () => {
+  const summary = store.summarizeWorkspaceState({
+    global: { defaultWorkspaceId: 'ws-a', workspaceIds: ['ws-a'] },
+    tables: { workspaces: { 'ws-a': { path: 'D:\\workspace\\A', defaultEnvironmentId: 'absent', title: 'A', sessionIds: [] } } },
+  })
+  assert.equal(summary.workspaces[0].path, 'D:\\workspace\\A')
+  assert.deepEqual(summary.workspaces[0].paths, ['D:\\workspace\\A'])
+})
+
+test('removeWorkspacesFromState drops the environments it owned and keeps the rest', () => {
+  const raw = {
+    global: { defaultWorkspaceId: 'ws-a', workspaceIds: ['ws-a', 'ws-b'] },
+    tables: {
+      workspaces: {
+        'ws-a': { title: 'A', defaultEnvironmentId: 'env-a', sessionIds: [] },
+        'ws-b': { title: 'B', defaultEnvironmentId: 'env-b', sessionIds: [] },
+      },
+      environments: {
+        'env-a': { resources: [{ kind: 'dir', path: 'D:\\workspace\\A' }] },
+        'env-b': { resources: [{ kind: 'dir', path: 'D:\\workspace\\B' }] },
+      },
+    },
+  }
+  const next = store.removeWorkspacesFromState(raw, ['ws-a'])
+  assert.equal(next.tables.workspaces['ws-a'], undefined)
+  assert.deepEqual(next.tables.environments['env-a'], undefined)
+  assert.ok(next.tables.environments['env-b'] !== undefined, 'other workspaces keep their environments')
+  assert.ok(raw.tables.environments['env-a'] !== undefined, 'the input document is not mutated')
+})
+
+test('buildInventory exposes all directories of a workspace', async () => {
+  const { home, state } = await createSandbox()
+  const summary = store.summarizeWorkspaceState(state)
+  const inventory = await store.buildInventory({ home, workspaces: summary.workspaces, defaultWorkspaceId: summary.defaultWorkspaceId })
+  const workspaceA = inventory.workspaces.find((workspace) => workspace.id === 'ws-a')
+  assert.deepEqual(workspaceA.paths, ['D:\\sandbox\\A'])
+})

@@ -4,6 +4,21 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.2.1] - 2026-12-24
+
+### Fixed
+
+- Workspaces were all reported as `目录缺失` on DSH 0.2.x, which no longer
+  stores a `path` on a workspace and keeps its directories in
+  `tables.environments[defaultEnvironmentId].resources` instead. The inventory
+  now reads those environment records through the registry (with the legacy
+  `path` field and the on-disk snapshot as fallbacks).
+- A workspace can own several folders: every folder is listed, only the ones
+  that are actually missing are marked, and a workspace counts as missing only
+  when all of its folders are gone (`部分目录缺失` covers the partial case).
+  Search matches any folder of a workspace, and deleting a workspace also
+  removes the environment record no other workspace references.
+
 ## [0.2.0] - 2026-11-25
 
 ### Added

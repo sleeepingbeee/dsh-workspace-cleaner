@@ -18,12 +18,12 @@ DSH 自带的「移除工作区」只删登记，不删文件。会话目录还�
 │ 已选 2 个工作区、3 个对话                          [删除所选] │  ← 固定在顶部
 │ [搜索工作区、对话标题或 id ] (空对话)(子代理)(已归档) 工作区排序▾ 对话排序▾│
 ├─────────────────────────────────────────────────────────────┤
-│ › ☑ dsh workspace (默认)                  20 个对话  18.2MB │
-│   ☑ 公众号文章爬取与AI总结方案 (1)  1.2 MB 运行中           │
+│ › ☑ 示例工作区 (默认)                    20 个对话  18.2 MB │
+│   ☑ 示例对话标题                          1.2 MB 运行中      │
 │                          [全选子代理（2）]  ›               │
-│     ☑ 你是计算神经科学/化学信息学 …  [子 agent]  0.4 MB      │
-│   ☐ 工作区对话管理插件                      0.8 MB           │
-│ ☑ 线性代数                                  0 个对话  0 B    │
+│     ☑ 子 agent 对话                     [子 agent]  0.4 MB   │
+│   ☐ 另一条对话                             0.8 MB           │
+│ ☑ 第二个工作区                               0 个对话  0 B    │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -65,6 +65,7 @@ cmd /c rmdir "$env:USERPROFILE\.dsh\profiles\<profile>\node_modules\dsh-workspac
 
 其他几个顺手的地方：
 
+- 在左侧栏的对话目录里右键任一对话，菜单最下面有「删除对话」，用危险色显示，和上面的「归档会话」之间有一条分隔线。点了之后同样先弹确认框：列出对话标题、会删掉的对话条数和占用空间，下面还有子 agent 一并删除、对话正在运行的提示。确认后走的是和页面同一个接口，删完左侧那一行会马上消失。
 - 搜索框匹配工作区标题、路径、对话标题和 id。下面四个 chip（空对话 / 子代理 / 已归档 / 运行中）可以叠加，命中数实时显示，点「清空筛选」回到全量。
 - 带子对话的行默认收起，行首的 `›` 点开才显示。工作区标题前是文件夹图标加箭头，点一下收起整个工作区的对话，默认展开；文件夹图标随展开状态切换成打开或闭合，用的是 DSH 左侧栏同一套图标。搜索时会自动展开，命中不会被折叠挡住。
 - 「工作区排序」和「对话排序」是两个独立下拉，各自可选默认顺序、最近活跃、占用大小、名称，互不影响。
@@ -114,7 +115,7 @@ HTTP 接口只挂在 `/api/workspace-cleaner` 下，调用方必须是回环地�
 
 插件不联网，不上传任何东西。读取清单只用于渲染页面：会话头里的时间、父会话、有没有标题，目录大小，项目缓存文件。消息正文不解析。
 
-删除只能由人在页面上触发。agent 侧没有暴露删除工具。
+删除只能由人在设置页面或左侧栏右键菜单里触发。agent 侧没有暴露删除工具。
 
 ## 已知限制
 
@@ -201,6 +202,7 @@ A few things that are easy to get wrong:
 - Sub-agent conversations sit under the conversation that spawned them and go away with it. Forks are nested too but stay independent: they carry a fork badge and survive their source.
 - The delete removes the session log directory, the projection cache entry and the workspace registration. Content-addressed attachments shared with other conversations are kept on purpose.
 - The browser gets an `api-session/removed` event for every deleted conversation, so rows don't linger under "ungrouped" until the next restart.
+- Right-clicking a conversation in the sidebar shows a danger-styled **Delete conversation** item at the bottom, separated from Archive. It opens the same confirmation with title, conversation count, size, sub-agent and running-conversation notes, then reuses the same host route.
 - Empty workspaces can be selected and deleted; conversations without messages are labelled *empty* instead of *untitled*.
 
 ```bash

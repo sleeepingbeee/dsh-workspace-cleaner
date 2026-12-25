@@ -191,7 +191,7 @@ async function mountPage(inventory = INVENTORY) {
     slots: {
       inject: (key, callback) => callback(),
       register: (entry, component) => {
-        page = component
+        if (entry.name === 'settings.section') page = component
         return () => {}
       },
     },
@@ -633,6 +633,273 @@ test('search matches any folder of a workspace', async () => {
     view.search().props.onChange({ target: { value: 'second' } })
     view.flush()
     assert.match(view.text(), /第三条对话/)
+  } finally {
+    view.restore()
+  }
+})
+
+/**
+ * Load the client module against a fake ctx that exposes the contextMenus
+ * service and the shell.overlay slot, then return handles to drive the
+ * right-click delete flow.
+ */
+async function mountSessionDeleteMenu(inventory, deleteResponder) {
+  const runtime = createRuntime()
+  let loaded = null
+  withFakeDom((fakeWindow, fakeDocument) => {
+    fakeWindow.__ModuleLoader__.load = (definition) => {
+      loaded = definition
+    }
+    new Function('window', 'document', 'navigator', SOURCE)(fakeWindow, fakeDocument, fakeWindow.navigator)
+  })
+  assert.ok(loaded, 'client.js must register with the module loader')
+
+  const module = loaded.factory(() => runtime.api)
+  let overlay = null
+  let contribution = null
+  const injectedSlots = []
+  const requests = []
+  module.apply({
+    slots: {
+      inject: (key, callback) => {
+        injectedSlots.push(key)
+        return callback()
+      },
+      register: (entry, component) => {
+        if (entry.name === 'shell.overlay') overlay = component
+        return () => {}
+      },
+    },
+    inject: (deps, callback) => {
+      assert.deepEqual(deps, ['contextMenus'])
+      callback({
+        contextMenus: {
+          register: (entry) => {
+            contribution = entry
+            return () => {}
+          },
+        },
+        effect: (fn) => fn(),
+      })
+    },
+  })
+  assert.ok(injectedSlots.includes('shell.overlay'), 'shell.overlay must be injected')
+  assert.ok(overlay !== null, 'shell.overlay must get a component')
+  assert.ok(contribution !== null, 'the session context menu must be registered')
+
+  const previousFetch = globalThis.fetch
+  globalThis.fetch = async (input, init) => {
+    const url = String(input)
+    const method = init?.method ?? 'GET'
+    const body = init?.body === undefined ? null : JSON.parse(init.body)
+    requests.push({ url, method, body })
+    if (url.endsWith('/inventory')) {
+      return { ok: true, status: 200, json: async () => inventory }
+    }
+    if (url.endsWith('/delete-sessions')) {
+      const payload = await deleteResponder(body, requests.length)
+      return { ok: payload.ok !== false, status: 200, json: async () => payload }
+    }
+    throw new Error(`unexpected request: ${url}`)
+  }
+
+  let tree = null
+  const render = () => {
+    runtime.begin()
+    tree = overlay({})
+    for (const effect of runtime.end()) effect()
+  }
+  render()
+
+  const view = {
+    requests,
+    contribution,
+    text() {
+      return textOf(tree)
+    },
+    nodes() {
+      return collect(tree)
+    },
+    async settle() {
+      for (let round = 0; round < 4; round += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        for (let pass = 0; pass < 20 && runtime.isDirty(); pass += 1) render()
+      }
+    },
+    button(label) {
+      const node = view
+        .nodes()
+        .find((candidate) => candidate.type === 'button' && textOf(candidate).includes(label))
+      assert.ok(node, `button not found: ${label}\nrendered: ${view.text()}`)
+      return node
+    },
+    restore() {
+      globalThis.fetch = previousFetch
+    },
+  }
+  return view
+}
+
+function sessionDeleteInventory(session) {
+  return {
+    ok: true,
+    home: 'C:\\sandbox\\.dsh',
+    totals: { workspaces: 1, sessions: 2, bytes: 4096, subagents: 1 },
+    warnings: [],
+    orphans: [],
+    workspaces: [
+      {
+        id: 'ws-menu',
+        title: 'Menu workspace',
+        path: 'C:\\sandbox\\A',
+        bytes: 4096,
+        updatedAt: 1000,
+        sessions: [session],
+      },
+    ],
+  }
+}
+
+test('the sidebar context menu offers a separated danger delete entry', async () => {
+  const session = { id: 'main-x', title: 'Parent talk', subagent: false, fork: false, bytes: 1000, children: [] }
+  const view = await mountSessionDeleteMenu(sessionDeleteInventory(session), async () => ({ ok: true }))
+  try {
+    assert.equal(view.contribution.target, 'session')
+    assert.equal(view.contribution.id, 'workspace-cleaner.delete-session')
+    // After the built-in archive action (order 600) and separated from it.
+    assert.ok(view.contribution.order > 600)
+    const actions = await view.contribution.resolve(
+      { sessionId: 'main-x', displayTitle: 'Parent talk' },
+      new AbortController().signal,
+    )
+    assert.equal(actions.length, 1)
+    const action = actions[0]
+    assert.equal(action.label, '删除对话')
+    assert.equal(action.danger, true)
+    assert.equal(action.separatorBefore, true)
+    assert.equal(action.afterContent, true)
+    assert.equal(typeof action.run, 'function')
+  } finally {
+    view.restore()
+  }
+})
+
+test('right-click delete confirms with size, folded sub-agents, and reuses the host route', async () => {
+  const session = {
+    id: 'main-x',
+    title: 'Parent talk',
+    subagent: false,
+    fork: false,
+    bytes: 1000,
+    children: [
+      { id: 'sub-a', title: 'Child A', subagent: true, fork: false, bytes: 500, children: [] },
+      { id: 'fork-a', title: 'Fork B', subagent: false, fork: true, bytes: 300, children: [] },
+    ],
+  }
+  const view = await mountSessionDeleteMenu(sessionDeleteInventory(session), async () => ({
+    ok: true,
+    deleted: [{ id: 'main-x' }, { id: 'sub-a' }],
+    failures: [],
+    warnings: [],
+    totals: { sessions: 2, bytes: 1500 },
+  }))
+  try {
+    const action = (
+      await view.contribution.resolve(
+        { sessionId: 'main-x', displayTitle: 'Parent talk' },
+        new AbortController().signal,
+      )
+    )[0]
+    await action.run()
+    await view.settle()
+    assert.deepEqual(view.requests.map((request) => `${request.method} ${request.url.replace(/^.*\/workspace-cleaner/u, '')}`), [
+      'GET /inventory',
+    ])
+    assert.match(view.text(), /确认删除/)
+    assert.match(view.text(), /Parent talk/)
+    assert.match(view.text(), /2 个对话/)
+    assert.match(view.text(), /预计释放 1\.5 KB/)
+    assert.match(view.text(), /1 个子 agent 对话/)
+    assert.doesNotMatch(view.text(), /正在运行的对话/)
+
+    view.button('确认删除').props.onClick()
+    await view.settle()
+    const deleteRequest = view.requests[1]
+    assert.equal(deleteRequest.method, 'POST')
+    assert.match(deleteRequest.url, /\/api\/workspace-cleaner\/delete-sessions$/)
+    assert.deepEqual(deleteRequest.body, { sessionIds: ['main-x'], force: false })
+    assert.match(view.text(), /删除结果/)
+    assert.match(view.text(), /已删除 0 个工作区、2 个对话，释放 1\.5 KB/)
+
+    view.button('关闭').props.onClick()
+    await view.settle()
+    assert.equal(view.text(), '')
+  } finally {
+    view.restore()
+  }
+})
+
+test('right-click delete notes a running conversation and sends force', async () => {
+  const session = { id: 'live-a', title: 'Live talk', subagent: false, fork: false, bytes: 2048, live: true, children: [] }
+  const view = await mountSessionDeleteMenu(sessionDeleteInventory(session), async () => ({
+    ok: true,
+    deleted: [{ id: 'live-a' }],
+    failures: [],
+    totals: { sessions: 1, bytes: 2048 },
+  }))
+  try {
+    const action = (
+      await view.contribution.resolve(
+        { sessionId: 'live-a', displayTitle: 'Live talk' },
+        new AbortController().signal,
+      )
+    )[0]
+    await action.run()
+    await view.settle()
+    assert.match(view.text(), /其中包含正在运行的对话：删除前会尝试停止它。/)
+    view.button('确认删除').props.onClick()
+    await view.settle()
+    assert.deepEqual(view.requests[1].body, { sessionIds: ['live-a'], force: true })
+    assert.match(view.text(), /已删除 0 个工作区、1 个对话，释放 2\.0 KB/)
+  } finally {
+    view.restore()
+  }
+})
+
+test('right-click delete asks for force again when the host reports a protected conversation', async () => {
+  const session = { id: 'race-a', title: 'Race talk', subagent: false, fork: false, bytes: 512, children: [] }
+  const responses = [
+    {
+      ok: false,
+      deleted: [],
+      failures: [{ id: 'race-a', title: 'Race talk', error: '该会话正在运行，需要先确认强制删除', needsForce: true }],
+      totals: { sessions: 0, bytes: 0 },
+    },
+    {
+      ok: true,
+      deleted: [{ id: 'race-a' }],
+      failures: [],
+      totals: { sessions: 1, bytes: 512 },
+    },
+  ]
+  const view = await mountSessionDeleteMenu(sessionDeleteInventory(session), async () => responses.shift())
+  try {
+    const action = (
+      await view.contribution.resolve(
+        { sessionId: 'race-a', displayTitle: 'Race talk' },
+        new AbortController().signal,
+      )
+    )[0]
+    await action.run()
+    await view.settle()
+    view.button('确认删除').props.onClick()
+    await view.settle()
+    assert.match(view.text(), /有正在运行或受保护的条目/)
+    assert.match(view.text(), /该会话正在运行，需要先确认强制删除/)
+    view.button('强制删除').props.onClick()
+    await view.settle()
+    assert.equal(view.requests[2].body.force, true)
+    assert.match(view.text(), /已删除 0 个工作区、1 个对话，释放 512 B/)
   } finally {
     view.restore()
   }

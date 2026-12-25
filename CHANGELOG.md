@@ -4,6 +4,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-25
+
+### Added
+
+- Sidebar context menu: right-clicking a conversation now shows a danger-styled
+  `删除对话` / `Delete conversation` entry at the bottom, separated from
+  `归档会话`. It opens the same confirmation dialog (title, conversation
+  count, size, sub-agent and running-conversation notes) and reuses the host
+  `/delete-sessions` route, so deleted rows disappear through
+  `api-session/removed` without a reload. Only humans can trigger it; no
+  deletion tool is exposed to agents.
+
 ## [0.2.1] - 2026-12-24
 
 ### Fixed
@@ -157,7 +169,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   registrations. Deleting a workspace deletes its conversations instead of
   moving them to the default workspace.
 
-[Unreleased]: https://github.com/sleeepingbeee/dsh-workspace-cleaner/compare/v0.1.7...HEAD
+[Unreleased]: https://github.com/sleeepingbeee/dsh-workspace-cleaner/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/sleeepingbeee/dsh-workspace-cleaner/releases/tag/v0.3.0
 [0.1.7]: https://github.com/sleeepingbeee/dsh-workspace-cleaner/releases/tag/v0.1.7
 [0.1.6]: https://github.com/sleeepingbeee/dsh-workspace-cleaner/releases/tag/v0.1.6
 [0.1.5]: https://github.com/sleeepingbeee/dsh-workspace-cleaner/releases/tag/v0.1.5

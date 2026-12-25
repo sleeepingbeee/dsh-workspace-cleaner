@@ -95,14 +95,19 @@ test('client half registers a settings.section page', () => {
       },
     },
   })
-  assert.deepEqual(injected, ['settings.section'])
-  assert.equal(registered.length, 1)
-  assert.equal(registered[0].entry.name, 'settings.section')
-  assert.equal(registered[0].entry.id, 'workspace-cleaner')
-  assert.equal(registered[0].entry.order, 45)
-  assert.equal(typeof registered[0].entry.label, 'function')
-  assert.equal(typeof registered[0].entry.label(), 'string')
-  assert.equal(typeof registered[0].component, 'function')
+  assert.deepEqual(injected, ['settings.section', 'shell.overlay'])
+  assert.equal(registered.length, 2)
+  const settings = registered.find((item) => item.entry.name === 'settings.section')
+  const overlay = registered.find((item) => item.entry.name === 'shell.overlay')
+  assert.ok(settings, 'settings.section must be registered')
+  assert.equal(settings.entry.id, 'workspace-cleaner')
+  assert.equal(settings.entry.order, 45)
+  assert.equal(typeof settings.entry.label, 'function')
+  assert.equal(typeof settings.entry.label(), 'string')
+  assert.equal(typeof settings.component, 'function')
+  assert.ok(overlay, 'shell.overlay must be registered')
+  assert.equal(overlay.entry.id, 'workspace-cleaner.session-delete')
+  assert.equal(typeof overlay.component, 'function')
 })
 
 test('page component renders a tree for a small inventory', async () => {
@@ -113,11 +118,12 @@ test('page component renders a tree for a small inventory', async () => {
     slots: {
       inject: (key, callback) => callback(),
       register: (entry, component) => {
-        page = component
+        if (entry.name === 'settings.section') page = component
         return () => {}
       },
     },
   })
+  assert.equal(typeof page, 'function')
   // Component is invoked with owner props; useState/useEffect are stubbed, so the
   // first render must not throw and must reference the slot's injected props.
   const tree = page({})

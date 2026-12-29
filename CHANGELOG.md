@@ -4,6 +4,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.3.1] - 2026-12-29
+
+### Changed
+
+- Conversation rows now stay on one horizontal line: the title and Session ID
+  are on the left, and the `全选子代理（N）` button, status badges and size sit
+  together on the right. Long titles are capped at 320px instead of pushing
+  the controls onto another line.
+- Hovering a truncated conversation title scrolls it to show the full name
+  (only when the text actually overflows), and the marquee speed is now a
+  little faster.
+
 ## [0.3.0] - 2026-12-25
 
 ### Added

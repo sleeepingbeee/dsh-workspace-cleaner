@@ -338,6 +338,79 @@ test('the row button selects and clears only that conversation sub-agents', asyn
   }
 })
 
+test('session rows keep the sub-agent button and metadata inline to the right of the title', async () => {
+  const view = await mountPage()
+  try {
+    const row = view.nodes().find((node) => node.props && node.props.className === 'wscl-session')
+    assert.ok(row, 'session row missing')
+    const main = row.children.find((child) => child && child.props && child.props.className === 'wscl-session-main')
+    assert.ok(main, 'session title block missing')
+    const button = row.children.find((child) => child && child.props && child.props.className === 'wscl-mini')
+    assert.ok(button, 'sub-agent button should sit beside the title')
+    assert.equal(textOf(button), '全选子代理（2）')
+    const meta = row.children.find((child) => child && child.props && child.props.className === 'wscl-session-meta')
+    assert.ok(meta, 'badges and size should share one metadata row')
+    assert.ok(meta.children.some((child) => child && child.props && child.props.className === 'wscl-session-size'))
+    assert.ok(row.children.indexOf(main) < row.children.indexOf(button), 'title should come before the button')
+    assert.ok(row.children.indexOf(button) < row.children.indexOf(meta), 'metadata should come after the button')
+    // The row stays horizontal; only the title is capped and truncated.
+    assert.match(SOURCE, /\.wscl-session \{[^}]*flex-wrap: nowrap/)
+    assert.match(SOURCE, /\.wscl-session-main \{[^}]*flex: 1 1 0/)
+    assert.match(SOURCE, /\.wscl-session-title \{[^}]*max-width: min\(320px, 100%\)/)
+  } finally {
+    view.restore()
+  }
+})
+
+test('long conversation titles scroll only when their text overflows on hover', async () => {
+  const view = await mountPage()
+  try {
+    const title = view.nodes().find((node) => node.props && String(node.props.className).includes('wscl-session-title'))
+    assert.ok(title, 'session title missing')
+    assert.equal(typeof title.props.onMouseEnter, 'function')
+    assert.equal(typeof title.props.onMouseLeave, 'function')
+    const text = title.children.find((child) => child && child.props && child.props.className === 'wscl-marquee-text')
+    assert.ok(text, 'title should wrap its text for the marquee animation')
+
+    const style = {}
+    const classes = new Set(String(title.props.className).split(' '))
+    const host = {
+      clientWidth: 180,
+      querySelector: (selector) => (selector === '.wscl-marquee-text' ? { scrollWidth: 480 } : null),
+      style: {
+        setProperty: (name, value) => {
+          style[name] = value
+        },
+        removeProperty: (name) => {
+          delete style[name]
+        },
+      },
+      classList: {
+        add: (name) => classes.add(name),
+        remove: (name) => classes.delete(name),
+      },
+    }
+    title.props.onMouseEnter({ currentTarget: host })
+    assert.equal(style['--wscl-marquee-distance'], '300px')
+    assert.equal(style['--wscl-marquee-duration'], '6.50s')
+    assert.ok(classes.has('wscl-marquee-active'))
+
+    title.props.onMouseLeave({ currentTarget: host })
+    assert.equal(classes.has('wscl-marquee-active'), false)
+    assert.equal(style['--wscl-marquee-distance'], undefined)
+    assert.equal(style['--wscl-marquee-duration'], undefined)
+
+    host.querySelector = () => ({ scrollWidth: 170 })
+    title.props.onMouseEnter({ currentTarget: host })
+    assert.equal(classes.has('wscl-marquee-active'), false, 'short titles should not animate')
+
+    assert.match(SOURCE, /@keyframes wscl-marquee-scroll/)
+    assert.match(SOURCE, /\.wscl-marquee-active \.wscl-marquee-text \{[^}]*animation: wscl-marquee-scroll/)
+  } finally {
+    view.restore()
+  }
+})
+
 test('the row button clears only the sub-agents of a checked conversation', async () => {
   const view = await mountPage()
   view.expandAll()

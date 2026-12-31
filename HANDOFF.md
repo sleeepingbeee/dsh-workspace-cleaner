@@ -14,15 +14,15 @@
 - DSH 数据目录：默认 `C:\Users\zjh\.dsh`，可用 `DSH_HOME` 或插件配置的 `dshHome` 覆盖
 - 本机 profile：`C:\Users\zjh\.dsh\profiles\desktop`
 
-## 2. 当前状态（0.3.1 已发布）
+## 2. 当前状态（0.4.0 已发布）
 
-- 发布 commit：`dccd4b0`；标签：`v0.3.1`（本交接文档随后单独提交到 `main`，不影响该 tag）
-- npm `latest` = `0.3.1`，发布时间 2026-12-29T04:53:25Z
-- Release 工作流运行 `52451861189` 成功（GitHub Actions 跑完 check、test，并通过 OIDC 发布）
-- 2026-12-31 本机桌面 profile 暂时改为本地 link 安装（`package.json` 中 `"dsh-workspace-cleaner": "link:D:/zjh/github-repositories/dsh-workspace-cleaner"`）用于前端/宿主测试；npm `latest` 仍是 0.3.1，仓库未提交改动也未发版
-- 已确认 `~/.dsh/profiles/desktop/node_modules/dsh-workspace-cleaner` 是指向仓库的 link，版本 0.3.1 与仓库一致
+- 发布 commit：`32af2de`；标签：`v0.4.0`
+- npm `latest` = `0.4.0`，发布时间 2026-12-31T12:21:01Z：https://www.npmjs.com/package/dsh-workspace-cleaner/v/0.4.0
+- GitHub Release：`v0.4.0`（id `505330050`，2026-12-31T12:22:46Z，非 draft、非 prerelease，正文取 CHANGELOG 0.4.0 段并附 compare 链接）：https://github.com/sleeepingbeee/dsh-workspace-cleaner/releases/tag/v0.4.0
+- Release 工作流运行 `52963355030` 成功（GitHub Actions 跑完 check、test，并经 npm Trusted Publishing / OIDC 发布）；CI 工作流运行 `52963346522` 成功
+- 2026-12-31 已把本机桌面 profile 从本地 link 切回 npm `0.4.0`：`package.json` 依赖 `"dsh-workspace-cleaner": "0.4.0"`，`node_modules/dsh-workspace-cleaner` 为普通安装目录（非 Junction），安装版本及 `lib/index.js`、`lib/store.js`、`lib/client.js` 等文件哈希与仓库发布 commit 一致
 - 更新完成后需刷新或重启 DSH，让 Host 和浏览器端插件加载新版本
-- dshmarket 已收录；条目位于 `awesome-dsh-plugin` 仓库的 `data/plugins/sleeepingbeee__dsh-workspace-cleaner.yml`。2026-12-28 的简介更新 PR #27524 已合并
+- dshmarket 已收录；条目位于 `awesome-dsh-plugin` 仓库的 `data/plugins/sleeepingbeee__dsh-workspace-cleaner.yml`。2026-12-31 核对 `main` 条目简介仍与 0.4.0 能力相符，无需更新（上次简介更新 PR #27524 已于 2026-12-28 合并）
 
 ## 3. 先看这些文件
 
@@ -83,7 +83,7 @@ npm test
 - 测试全部在临时 DSH home 上运行，不会动真实 `~/.dsh`。**不要在验证时对真实 `~/.dsh` 发 `/delete` 或 `/delete-sessions` 请求**。
 - 优先用 `npm test`。早先使用 `pnpm test` 会在仓库根生成一个无用的未跟踪 `pnpm-lock.yaml`，本项目不维护它。
 - 改 `lib/client.js` 后刷新页面即可（若样式看起来还是旧的，完整重启 DSH / 刷新页面，缓存会让旧 code 继续显示）；改 `lib/index.js`、`lib/store.js` 需要重启 DSH 或重新挂载 Host 插件。
-- 本机预览目前使用本地 link 安装；若 Host 是在切换前启动的，刷新页面可能 404（客户端 bundle 的 rev 与磁盘不一致），且 Host 仍在跑旧代码，需重启 DSH 才能加载新代码。正式发版后要把 profile 改回 npm 新版本并重新安装。
+- 本机桌面 profile 现在使用 npm 安装的 0.4.0；刷新或重启 DSH 后加载。若以后为了预览改回本地 link，且 Host 是在切换前启动的，刷新页面可能 404（客户端 bundle 的 rev 与磁盘不一致），且 Host 仍在跑旧代码，需重启 DSH 才能加载新代码；预览结束后按第 6 节改回 npm 新版本并重新安装。2026-12-31 从本地 link 切回 npm 时，pnpm 首次重装因旧 Junction 残留报 `ERR_PNPM_EPERM`，随后发现仓库的 `.git` 元数据与 `.editorconfig` 被清理（已从 GitHub 远端克隆补齐，发布内容无丢失）。切换前应先执行 `remove_bundle`，确认 `node_modules/dsh-workspace-cleaner` 的 Junction 已移除，再安装 npm 版本；若遇到 `ERR_PNPM_EPERM` 不要直接反复重试，先检查仓库 `.git` 与已跟踪文件是否完整。
 
 ## 6. 发版流程（本仓库已走通）
 

@@ -8,7 +8,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { access, mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply } from '../lib/index.js'
@@ -96,9 +96,32 @@ async function addSubagent(home, id, parentId) {
 }
 
 /** Mount the plugin and return a request executor. */
-async function mount(home, { registry, live = [], unTitled = [], parents = {}, times = {}, prompts = {} } = {}) {
+async function mount(
+  home,
+  { registry, live, unTitled = [], parents = {}, times = {}, prompts = {}, agents = {}, entries } = {},
+) {
   const registrations = []
   const emitted = []
+  const flushes = []
+  const runtimeEntries = entries === undefined ? new Map() : new Map(entries)
+  const liveIds = live === undefined ? [...runtimeEntries.keys()] : live
+  if (entries === undefined) {
+    for (const id of liveIds) {
+      let detached = false
+      runtimeEntries.set(id, {
+        id,
+        session: { id },
+        // Mimic the real SessionStore + SessionController pair: detaching a live
+        // entry removes it from the Host catalog and emits api-session/removed.
+        detach() {
+          if (detached) return
+          detached = true
+          runtimeEntries.delete(id)
+          emitted.push(['api-session/removed', id])
+        },
+      })
+    }
+  }
   const ctx = {
     effect(fn) {
       return fn()
@@ -155,7 +178,17 @@ async function mount(home, { registry, live = [], unTitled = [], parents = {}, t
           },
         }
       }
-      if (key === 'sessions') return { list: () => live.map((id) => ({ id })) }
+      if (key === 'sessions') {
+        return {
+          list: () => [...runtimeEntries.keys()].map((id) => ({ id })),
+          store: runtimeEntries,
+          get: (id) => runtimeEntries.get(id)?.session,
+          async flush(session) {
+            flushes.push(session.id)
+          },
+        }
+      }
+      if (key === 'agents') return { get: (id) => agents[id] ?? null }
       return null
     },
   }
@@ -199,6 +232,9 @@ async function mount(home, { registry, live = [], unTitled = [], parents = {}, t
     return { status: captured.statusCode, headers: captured.headers, json: captured.body === '' ? null : JSON.parse(captured.body) }
   }
   call.emitted = emitted
+  call.entries = runtimeEntries
+  call.agents = agents
+  call.flushes = flushes
   return call
 }
 
@@ -287,6 +323,182 @@ test('POST /delete-sessions with force removes artifacts and detaches the regist
   assert.deepEqual(reread.raw.tables.workspaces['ws-a'].sessionIds, ['session-bbb'])
 })
 
+test('POST /delete-sessions with force stops the live agent before deleting and releases its session', async () => {
+  const { home } = await createSandbox()
+  const state = await store.readWorkspaceState(home)
+  const registry = createRegistry(state.raw, home)
+  const logPath = join(home, 'sessions', '--D-sandbox-A--', 'session-aaa', LOG)
+  let cause
+  let stateWhileIdle
+  let idleCalls = 0
+  const call = await mount(home, {
+    registry,
+    live: ['session-aaa'],
+    agents: {
+      'session-aaa': {
+        status: 'running',
+        cancel(value) {
+          cause = value
+        },
+        async whenIdle() {
+          idleCalls += 1
+          await new Promise((resolve) => setTimeout(resolve, 10))
+          stateWhileIdle = await access(logPath).then(() => 'present', () => 'missing')
+        },
+      },
+    },
+  })
+  const response = await call({
+    method: 'POST',
+    url: '/api/workspace-cleaner/delete-sessions',
+    body: { sessionIds: ['session-aaa'], force: true },
+  })
+  assert.equal(response.json.ok, true, JSON.stringify(response.json))
+  assert.deepEqual(cause, { kind: 'user' })
+  assert.equal(idleCalls, 1)
+  assert.equal(stateWhileIdle, 'present', 'the agent must be idle before its log is removed')
+  assert.equal(call.entries.has('session-aaa'), false, 'the live SessionStore entry must be released')
+  assert.deepEqual(call.flushes, ['session-aaa'], 'the log writer is flushed before detach')
+  assert.deepEqual(call.emitted, [['api-session/removed', 'session-aaa']])
+  await assert.rejects(access(join(home, 'sessions', '--D-sandbox-A--', 'session-aaa')))
+  const reread = await store.readWorkspaceState(home)
+  assert.deepEqual(reread.raw.tables.workspaces['ws-a'].sessionIds, ['session-bbb'])
+})
+
+test('POST /delete-sessions with force keeps the files when a live agent will not stop', async () => {
+  const { home } = await createSandbox()
+  const state = await store.readWorkspaceState(home)
+  const registry = createRegistry(state.raw, home)
+  const call = await mount(home, {
+    registry,
+    live: ['session-aaa'],
+    agents: {
+      'session-aaa': {
+        cancel() {},
+        async whenIdle() {
+          throw new Error('still busy')
+        },
+      },
+    },
+  })
+  const response = await call({
+    method: 'POST',
+    url: '/api/workspace-cleaner/delete-sessions',
+    body: { sessionIds: ['session-aaa'], force: true },
+  })
+  assert.equal(response.json.ok, false)
+  assert.match(response.json.failures[0].error, /still busy/)
+  await access(join(home, 'sessions', '--D-sandbox-A--', 'session-aaa', LOG))
+  assert.equal(call.entries.has('session-aaa'), true)
+  assert.deepEqual(call.emitted, [])
+  assert.deepEqual(registry.calls.detach, [])
+})
+
+test('POST /delete-sessions with force reports a SessionStore that refuses to release', async () => {
+  const { home } = await createSandbox()
+  const state = await store.readWorkspaceState(home)
+  const registry = createRegistry(state.raw, home)
+  const entries = new Map([
+    [
+      'session-aaa',
+      {
+        id: 'session-aaa',
+        detach() {
+          throw new Error('cannot detach')
+        },
+      },
+    ],
+  ])
+  const call = await mount(home, { registry, entries })
+  const response = await call({
+    method: 'POST',
+    url: '/api/workspace-cleaner/delete-sessions',
+    body: { sessionIds: ['session-aaa'], force: true },
+  })
+  assert.equal(response.json.ok, false)
+  assert.match(response.json.failures[0].error, /cannot detach/)
+  assert.equal(call.entries.has('session-aaa'), true)
+  assert.deepEqual(call.emitted, [], 'the Host still lists this session, so do not fake a removal')
+  await access(join(home, 'sessions', '--D-sandbox-A--', 'session-aaa', LOG))
+  assert.deepEqual(registry.calls.detach, [], 'a session that could not be released is left untouched')
+})
+
+test('POST /delete-workspaces with force stops and releases every live conversation', async () => {
+  const { home } = await createSandbox()
+  const state = await store.readWorkspaceState(home)
+  const registry = createRegistry(state.raw, home)
+  const cancelled = []
+  const call = await mount(home, {
+    registry,
+    live: ['session-aaa', 'session-bbb'],
+    agents: {
+      'session-aaa': {
+        cancel(cause) {
+          cancelled.push(['session-aaa', cause.kind])
+        },
+        async whenIdle() {},
+      },
+      'session-bbb': {
+        cancel(cause) {
+          cancelled.push(['session-bbb', cause.kind])
+        },
+        async whenIdle() {},
+      },
+    },
+  })
+  const response = await call({
+    method: 'POST',
+    url: '/api/workspace-cleaner/delete-workspaces',
+    body: { workspaceIds: ['ws-a'], force: true },
+  })
+  assert.equal(response.json.ok, true, JSON.stringify(response.json))
+  assert.equal(response.json.totals.sessions, 2)
+  assert.deepEqual(cancelled.sort(), [['session-aaa', 'user'], ['session-bbb', 'user']])
+  assert.deepEqual(call.flushes.sort(), ['session-aaa', 'session-bbb'])
+  assert.equal(call.entries.size, 0)
+  assert.deepEqual(
+    call.emitted.filter(([event]) => event === 'api-session/removed').map(([, id]) => id).sort(),
+    ['session-aaa', 'session-bbb'],
+    'releasing each live entry announces it exactly once',
+  )
+  await assert.rejects(access(join(home, 'sessions', '--D-sandbox-A--', 'session-aaa')))
+  await assert.rejects(access(join(home, 'sessions', '--D-sandbox-A--', 'session-bbb')))
+})
+
+test('POST /delete-workspaces keeps the workspace and its files when a live session cannot be released', async () => {
+  const { home } = await createSandbox()
+  const state = await store.readWorkspaceState(home)
+  const registry = createRegistry(state.raw, home)
+  const entries = new Map([
+    [
+      'session-aaa',
+      {
+        id: 'session-aaa',
+        detach() {
+          throw new Error('cannot detach')
+        },
+      },
+    ],
+  ])
+  const call = await mount(home, { registry, entries })
+  const response = await call({
+    method: 'POST',
+    url: '/api/workspace-cleaner/delete-workspaces',
+    body: { workspaceIds: ['ws-a'], force: true },
+  })
+  assert.equal(response.json.ok, false)
+  assert.match(response.json.failures[0].errors.join('\n'), /cannot detach/)
+  await access(join(home, 'sessions', '--D-sandbox-A--', 'session-aaa', LOG))
+  await access(join(home, 'sessions', '--D-sandbox-A--', 'session-bbb', LOG))
+  const reread = await store.readWorkspaceState(home)
+  assert.deepEqual(reread.raw.tables.workspaces['ws-a'].sessionIds, ['session-aaa', 'session-bbb'])
+  assert.equal(reread.raw.global.workspaceIds.includes('ws-a'), true)
+  assert.equal(call.entries.has('session-aaa'), true)
+  assert.deepEqual(registry.calls.detach, [])
+  assert.deepEqual(registry.calls.deleted, [])
+  assert.deepEqual(call.emitted, [], 'nothing was deleted, so no removal event is announced')
+})
+
 test('POST /delete-workspaces deletes every conversation and never reattaches them', async () => {
   const { home } = await createSandbox()
   const state = await store.readWorkspaceState(home)
@@ -369,7 +581,7 @@ async function addFork(home, raw, { id, parentSessionId, workspaceId = 'ws-a' })
   return { id, parentSessionId }
 }
 
-test('GET /inventory nests a fork under its source without labelling it a sub-agent', async () => {
+test('GET /inventory lists a fork as its own root without labelling it a sub-agent', async () => {
   const { home } = await createSandbox()
   const state = await store.readWorkspaceState(home)
   const fork = await addFork(home, state.raw, { id: 'session-aaa-fork', parentSessionId: 'session-aaa' })
@@ -377,12 +589,14 @@ test('GET /inventory nests a fork under its source without labelling it a sub-ag
   const response = await call({ url: '/api/workspace-cleaner/inventory' })
   assert.equal(response.status, 200)
   const workspaceA = response.json.workspaces.find((workspace) => workspace.id === 'ws-a')
-  assert.equal(workspaceA.sessions.length, 2, 'a fork is nested, not a separate top-level row')
+  assert.equal(workspaceA.sessions.length, 3, 'a fork is a separate top-level row next to the two main conversations')
   const main = workspaceA.sessions.find((session) => session.id === 'session-aaa')
-  const nested = main.children.find((session) => session.id === 'session-aaa-fork')
-  assert.ok(nested !== undefined, 'the fork nests under the conversation it was copied from')
-  assert.equal(nested.fork, true)
-  assert.equal(nested.subagent, false)
+  const forkRow = workspaceA.sessions.find((session) => session.id === 'session-aaa-fork')
+  assert.ok(forkRow !== undefined, 'the fork is listed as its own root row')
+  assert.deepEqual(main.children, [])
+  assert.equal(forkRow.fork, true)
+  assert.equal(forkRow.subagent, false)
+  assert.equal(forkRow.depth, 1)
   assert.equal(workspaceA.forkCount, 1)
   assert.equal(workspaceA.subagentCount, 0)
   assert.equal(response.json.totals.forkSessions, 1)
@@ -591,6 +805,41 @@ test('POST /delete accepts a conversation-only payload with an empty workspace l
   assert.equal(response.json.totals.workspaces, 0)
   assert.equal(response.json.totals.sessions, 1)
   await assert.rejects(access(join(home, 'sessions', '--D-sandbox-A--', 'session-aaa')))
+})
+
+test('deleting every conversation of a workspace keeps it as an empty workspace', async () => {
+  const { home } = await createSandbox()
+  const state = await store.readWorkspaceState(home)
+  const registry = createRegistry(state.raw, home)
+  const call = await mount(home, { registry })
+  const response = await call({
+    method: 'POST',
+    url: '/api/workspace-cleaner/delete',
+    body: { workspaceIds: [], sessionIds: ['ccc', 'ddd'] },
+  })
+  assert.equal(response.json.ok, true, JSON.stringify(response.json))
+  assert.equal(response.json.totals.workspaces, 0)
+  assert.equal(response.json.totals.sessions, 2)
+  assert.deepEqual(registry.calls.deleted, [])
+  const reread = await store.readWorkspaceState(home)
+  assert.ok(reread.raw.global.workspaceIds.includes('ws-b'))
+  assert.deepEqual(reread.raw.tables.workspaces['ws-b'].sessionIds, [])
+  assert.ok((await stat(join(home, 'sessions', '--D-sandbox-B--'))).isDirectory())
+})
+
+test('deleting a workspace removes its now-empty session project directory', async () => {
+  const { home } = await createSandbox()
+  const state = await store.readWorkspaceState(home)
+  const registry = createRegistry(state.raw, home)
+  const call = await mount(home, { registry })
+  const response = await call({
+    method: 'POST',
+    url: '/api/workspace-cleaner/delete',
+    body: { workspaceIds: ['ws-b'], sessionIds: [] },
+  })
+  assert.equal(response.json.ok, true, JSON.stringify(response.json))
+  assert.deepEqual(registry.calls.deleted, ['ws-b'])
+  await assert.rejects(access(join(home, 'sessions', '--D-sandbox-B--')))
 })
 
 test('GET /inventory sorts conversations by time, newest first', async () => {

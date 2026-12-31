@@ -4,6 +4,40 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-31
+
+### Changed
+
+- The `取消全选子代理（N）` / `Clear all sub-agents (N)` row button is now
+  disabled while the conversation itself is checked: its sub-agents are
+  deleted together with it, so they cannot be cleared behind a still-checked
+  conversation.
+- Forked conversations are listed as their own top-level rows in the workspace
+  instead of being nested and indented under their source conversation. They
+  keep the fork badge and remain independent from the source on deletion.
+- Checking the only conversation of a single-conversation workspace no longer
+  checks the workspace checkbox along with it (the same applies when that
+  conversation has sub-agents). Deleting the conversation keeps the empty
+  workspace; selecting the workspace itself still requires its own checkbox.
+
+### Fixed
+
+- Deleting a live conversation (or a workspace containing one) now stops its
+  agent, waits for it to become idle, flushes and releases the Host's
+  SessionStore entry before removing the log. The Host list no longer returns
+  the deleted conversation, so the sidebar no longer keeps it under 「未分组」 or
+  brings it back after a page refresh. A live conversation that does not stop
+  within five seconds is left untouched and reported as a failure.
+- Deleting every conversation of a workspace no longer removes the workspace
+  along with its now-empty `sessions/<projectKey>/` directory. The workspace
+  registration and empty directory stay, so the workspace remains available as
+  an empty workspace; explicitly deleting the workspace still removes both.
+- Deleting a workspace is all-or-nothing when a live conversation cannot be
+  released from the Host SessionStore: the workspace registration, every
+  conversation log and every file are left untouched and the failure is
+  reported, instead of deleting only part of the workspace and leaving the
+  remaining conversation under 「未分组」.
+
 ## [0.3.1] - 2026-12-29
 
 ### Changed
@@ -181,7 +215,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   registrations. Deleting a workspace deletes its conversations instead of
   moving them to the default workspace.
 
-[Unreleased]: https://github.com/sleeepingbeee/dsh-workspace-cleaner/compare/v0.3.0...HEAD
+[0.4.0]: https://github.com/sleeepingbeee/dsh-workspace-cleaner/compare/v0.3.1...v0.4.0
+[0.3.1]: https://github.com/sleeepingbeee/dsh-workspace-cleaner/releases/tag/v0.3.1
 [0.3.0]: https://github.com/sleeepingbeee/dsh-workspace-cleaner/releases/tag/v0.3.0
 [0.1.7]: https://github.com/sleeepingbeee/dsh-workspace-cleaner/releases/tag/v0.1.7
 [0.1.6]: https://github.com/sleeepingbeee/dsh-workspace-cleaner/releases/tag/v0.1.6

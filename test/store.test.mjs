@@ -147,17 +147,35 @@ test('deleting one conversation removes its log, cache and backups only', async 
   assert.equal((await stat(join(home, 'sessions', '--D-sandbox-A--', 'session-bbb', LOG))).size, 200)
 })
 
-test('deleting the last conversation in a project prunes the empty project directory', async () => {
+test('deleting the last conversation keeps the empty project directory for its workspace', async () => {
   const { home } = await createSandbox()
+  const projectB = join(home, 'sessions', '--D-sandbox-B--')
   const dirs = await store.scanSessionDirs(home)
   const first = await store.deleteSessionArtifacts(home, await store.planSessionRemoval({ home, sessionId: 'ccc', dirs, projections: new Map() }))
   assert.deepEqual(first.errors, [])
-  assert.equal(first.pruned.length, 0, 'a project directory shared with another conversation stays')
+  assert.ok((await stat(projectB)).isDirectory(), 'a project directory shared with another conversation stays')
   const rescan = await store.scanSessionDirs(home)
   const second = await store.deleteSessionArtifacts(home, await store.planSessionRemoval({ home, sessionId: 'ddd', dirs: rescan, projections: new Map() }))
   assert.deepEqual(second.errors, [])
-  assert.equal(second.pruned.length, 1)
-  await assert.rejects(stat(join(home, 'sessions', '--D-sandbox-B--')))
+  await assert.rejects(stat(join(projectB, 'ccc')))
+  await assert.rejects(stat(join(projectB, 'ddd')))
+  assert.ok((await stat(projectB)).isDirectory(), 'the empty project directory is left behind')
+})
+
+test('pruning empty project directories removes only directories with no conversations left', async () => {
+  const { home } = await createSandbox()
+  const projectB = join(home, 'sessions', '--D-sandbox-B--')
+  const dirs = await store.scanSessionDirs(home)
+  const firstPlan = await store.planSessionRemoval({ home, sessionId: 'ccc', dirs, projections: new Map() })
+  const first = await store.deleteSessionArtifacts(home, firstPlan)
+  assert.deepEqual(first.errors, [])
+  assert.deepEqual(await store.pruneEmptyProjectDirs(home, firstPlan.projectDirs), [], 'a shared project directory stays')
+  const rescan = await store.scanSessionDirs(home)
+  const lastPlan = await store.planSessionRemoval({ home, sessionId: 'ddd', dirs: rescan, projections: new Map() })
+  const last = await store.deleteSessionArtifacts(home, lastPlan)
+  assert.deepEqual(last.errors, [])
+  assert.deepEqual(await store.pruneEmptyProjectDirs(home, lastPlan.projectDirs), [projectB])
+  await assert.rejects(stat(projectB))
 })
 
 test('deleting a workspace detaches sessions instead of moving them to the default workspace', async () => {
@@ -218,24 +236,29 @@ test('resolveSessionOwnership nests sub-agents under their parent and inherits i
   assert.deepEqual(store.flattenSessionRefs(roots).map((node) => node.id), ['main', 'child', 'grandchild', 'orphan'])
 })
 
-test('resolveSessionOwnership nests a fork under its source without calling it a sub-agent', () => {
+test('resolveSessionOwnership keeps a fork as its own root without calling it a sub-agent', () => {
   const refs = new Map([
     ['main', ref('main', { workspaceIds: ['ws-a'] })],
     ['fork', ref('fork', { workspaceIds: ['ws-a'], parentSessionId: 'main' })],
     ['forkChild', ref('forkChild', { parentSessionId: 'fork', origin: 'subagent', delegationDepth: 1 })],
   ])
   const { roots } = store.resolveSessionOwnership(refs)
-  assert.deepEqual(roots.map((node) => node.id), ['main'])
-  const fork = roots[0].children[0]
+  assert.deepEqual(roots.map((node) => node.id), ['main', 'fork'])
+  const main = roots.find((node) => node.id === 'main')
+  const fork = roots.find((node) => node.id === 'fork')
+  assert.deepEqual(main.children, [], 'a fork is not nested under its source')
   assert.equal(fork.id, 'fork')
   assert.equal(fork.fork, true)
   assert.equal(fork.subagent, false, 'a fork is never a sub-agent')
   assert.equal(fork.ownerWorkspaceId, 'ws-a')
-  assert.equal(fork.depth, 2)
+  assert.equal(fork.depth, 1)
+  assert.equal(fork.rootId, 'fork')
   assert.equal(fork.children[0].id, 'forkChild')
   assert.equal(fork.children[0].subagent, true)
+  assert.equal(fork.children[0].depth, 2)
+  assert.equal(fork.children[0].rootId, 'fork')
   // Deleting the source conversation only takes its own sub-agents with it.
-  assert.deepEqual(store.flattenSubagentRefs(roots).map((node) => node.id), ['main'])
+  assert.deepEqual(store.flattenSubagentRefs([main]).map((node) => node.id), ['main'])
   assert.deepEqual(store.flattenSubagentRefs([fork]).map((node) => node.id), ['fork', 'forkChild'])
   assert.deepEqual(store.flattenSessionRefs(roots).map((node) => node.id), ['main', 'fork', 'forkChild'])
 })
@@ -253,6 +276,7 @@ test('resolveSessionOwnership keeps a fork independent when its workspace differ
   assert.equal(fork.fork, true)
   assert.equal(fork.subagent, false)
   assert.equal(fork.ownerWorkspaceId, 'ws-b')
+  assert.equal(fork.depth, 1)
 })
 
 test('buildInventory attributes sub-agent conversations to the parent conversation', async () => {
@@ -286,7 +310,7 @@ test('buildInventory attributes sub-agent conversations to the parent conversati
   assert.deepEqual(inventory.orphans.map((session) => session.id), ['ddd'], 'sub-agents are no longer orphans')
 })
 
-test('buildInventory nests a fork under its source, counts it apart from sub-agents', async () => {
+test('buildInventory lists a fork as its own root row, counts it apart from sub-agents', async () => {
   const { home, state } = await createSandbox()
   const projectA = join(home, 'sessions', '--D-sandbox-A--')
   await mkdir(join(projectA, 'session-aaa-fork'), { recursive: true })
@@ -301,21 +325,29 @@ test('buildInventory nests a fork under its source, counts it apart from sub-age
     metas,
   })
   const workspaceA = inventory.workspaces.find((workspace) => workspace.id === 'ws-a')
-  assert.equal(workspaceA.sessions.length, 2, 'the fork is not a workspace-level root')
+  assert.equal(workspaceA.sessions.length, 3, 'the fork is a workspace-level root next to the two main conversations')
   const main = workspaceA.sessions.find((session) => session.id === 'session-aaa')
-  const fork = main.children.find((session) => session.id === 'session-aaa-fork')
-  assert.ok(fork !== undefined, 'the fork nests under the conversation it was copied from')
+  const fork = workspaceA.sessions.find((session) => session.id === 'session-aaa-fork')
+  assert.ok(fork !== undefined, 'the fork is listed as its own top-level row')
+  assert.deepEqual(main.children, [])
   assert.equal(fork.fork, true)
   assert.equal(fork.subagent, false)
+  assert.equal(fork.depth, 1)
   assert.equal(workspaceA.sessionCount, 3)
+  assert.equal(workspaceA.rootSessionCount, 3)
   assert.equal(workspaceA.forkCount, 1)
   assert.equal(workspaceA.subagentCount, 0)
   assert.equal(inventory.totals.forkSessions, 1)
   assert.equal(inventory.totals.subagentSessions, 0)
   assert.deepEqual(
     store.flattenSubagentRefs(workspaceA.sessions).map((session) => session.id).sort(),
-    ['session-aaa', 'session-bbb'],
-    'a fork is not part of any conversation lifecycle',
+    ['session-aaa', 'session-aaa-fork', 'session-bbb'],
+    'a fork is its own root, not a child of its source',
+  )
+  assert.deepEqual(
+    store.flattenSubagentRefs([main]).map((session) => session.id),
+    ['session-aaa'],
+    'deleting the source conversation never includes its fork',
   )
   assert.deepEqual(
     store.flattenSessionRefs(workspaceA.sessions).map((session) => session.id).sort(),

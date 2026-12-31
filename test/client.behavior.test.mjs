@@ -411,7 +411,7 @@ test('long conversation titles scroll only when their text overflows on hover', 
   }
 })
 
-test('the row button clears only the sub-agents of a checked conversation', async () => {
+test('the row button cannot clear sub-agents while the conversation is checked', async () => {
   const view = await mountPage()
   view.expandAll()
   try {
@@ -419,17 +419,141 @@ test('the row button clears only the sub-agents of a checked conversation', asyn
     view.flush()
     assert.equal(view.checkbox('主对话一').props.checked, true)
     assert.equal(view.checkbox('子代理一').props.checked, true)
+    assert.match(view.text(), /已选 0 个工作区、3 个对话/)
 
-    view.button('取消全选子代理（2）').props.onClick()
+    const locked = view.button('取消全选子代理（2）')
+    assert.equal(locked.props.disabled, true)
+    assert.match(locked.props.title, /不能取消全选/)
+    locked.props.onClick()
     view.flush()
-    // Clearing the row button touches the sub-agents only: the conversation
-    // itself stays checked, so deleting it would still remove them, and the
-    // row checkbox turns indeterminate.
+    // Even a synthetic click leaves the whole conversation checked.
+    assert.match(view.text(), /已选 0 个工作区、3 个对话/)
+    assert.equal(view.checkbox('主对话一').props.checked, true)
+    assert.equal(view.checkbox('子代理一').props.checked, true)
+    assert.equal(view.checkbox('子代理二').props.checked, true)
+
+    // Unchecking the conversation releases the lock, so the row button works
+    // on its own again.
+    view.checkbox('主对话一').props.onChange(false)
+    view.flush()
+    assert.match(view.text(), /已选 0 个工作区、0 个对话/)
+    const free = view.button('全选子代理（2）')
+    assert.equal(free.props.disabled, false)
+    free.props.onClick()
+    view.flush()
+    assert.match(view.text(), /已选 0 个工作区、2 个对话/)
+    const clear = view.button('取消全选子代理（2）')
+    assert.equal(clear.props.disabled, false)
+    clear.props.onClick()
+    view.flush()
+    assert.match(view.text(), /已选 0 个工作区、0 个对话/)
+  } finally {
+    view.restore()
+  }
+})
+
+test('a fork is listed as a top-level row without indentation', async () => {
+  const inventory = {
+    ok: true,
+    home: 'C:\\sandbox\\.dsh',
+    totals: { workspaces: 1, sessions: 4, bytes: 1000, subagents: 2, forks: 1 },
+    warnings: [],
+    orphans: [],
+    workspaces: [
+      {
+        id: 'ws-fork',
+        title: '工作区 Fork',
+        path: 'C:\\sandbox\\F',
+        bytes: 1000,
+        updatedAt: 1000,
+        sessions: [
+          {
+            id: 'main-f',
+            title: '原对话',
+            subagent: false,
+            fork: false,
+            bytes: 300,
+            children: [{ id: 'sub-f', title: '原对话的子代理', subagent: true, fork: false, bytes: 100, children: [] }],
+          },
+          {
+            id: 'fork-f',
+            title: '分叉对话',
+            subagent: false,
+            fork: true,
+            bytes: 500,
+            children: [{ id: 'fork-sub', title: '分叉的子代理', subagent: true, fork: false, bytes: 100, children: [] }],
+          },
+        ],
+      },
+    ],
+  }
+  const view = await mountPage(inventory)
+  try {
+    // The fork row is visible without expanding the source conversation.
+    assert.match(view.text(), /原对话/)
+    assert.match(view.text(), /分叉对话/)
+    assert.match(view.text(), /分叉/)
+    assert.doesNotMatch(view.text(), /原对话的子代理/)
+
+    view.expandAll()
+    const rowOf = (label) => {
+      const row = view
+        .nodes()
+        .find((node) => node.props && node.props.className === 'wscl-session' && textOf(node).includes(label))
+      assert.ok(row, `session row not found: ${label}`)
+      return row
+    }
+    const leadWidth = (label) => {
+      const row = rowOf(label)
+      const lead = row.children.find((child) => child && child.props && child.props.className === 'wscl-session-lead')
+      assert.ok(lead, `session lead missing: ${label}`)
+      return lead.props.style.width
+    }
+    assert.equal(leadWidth('原对话'), '22px')
+    assert.equal(leadWidth('分叉对话'), '22px', 'a fork row starts at the same indent as a root row')
+    assert.equal(leadWidth('原对话的子代理'), '40px')
+    assert.equal(leadWidth('分叉的子代理'), '40px')
+  } finally {
+    view.restore()
+  }
+})
+
+test('a single-conversation workspace is not checked when its only conversation is checked', async () => {
+  const view = await mountPage()
+  view.expandAll()
+  try {
+    // Workspace B has exactly one conversation.
+    view.checkbox('主对话二').props.onChange(true)
+    view.flush()
     assert.match(view.text(), /已选 0 个工作区、1 个对话/)
-    assert.equal(view.checkbox('主对话一').props.checked, false)
-    assert.equal(view.checkbox('主对话一').props.indeterminate, true)
-    assert.equal(view.checkbox('子代理一').props.checked, false)
-    assert.match(view.text(), /(?<!取消)全选子代理（2）/)
+    assert.equal(view.checkbox('主对话二').props.checked, true)
+    assert.equal(view.checkbox('工作区 B').props.checked, false)
+    assert.equal(Boolean(view.checkbox('工作区 B').props.indeterminate), false)
+
+    view.checkbox('主对话二').props.onChange(false)
+    view.flush()
+    // The workspace checkbox itself still selects and clears the workspace.
+    view.checkbox('工作区 B').props.onChange(true)
+    view.flush()
+    assert.match(view.text(), /已选 1 个工作区、0 个对话/)
+    assert.equal(view.checkbox('工作区 B').props.checked, true)
+    assert.equal(view.checkbox('主对话二').props.disabled, true)
+    view.checkbox('工作区 B').props.onChange(false)
+    view.flush()
+    assert.match(view.text(), /已选 0 个工作区、0 个对话/)
+    assert.equal(view.checkbox('工作区 B').props.checked, false)
+    assert.equal(view.checkbox('主对话二').props.disabled, false)
+
+    // Workspace A has one top-level conversation that owns sub-agents: checking
+    // that conversation checks its whole subtree but still not the workspace.
+    view.checkbox('主对话一').props.onChange(true)
+    view.flush()
+    assert.match(view.text(), /已选 0 个工作区、3 个对话/)
+    assert.equal(view.checkbox('主对话一').props.checked, true)
+    assert.equal(view.checkbox('子代理一').props.checked, true)
+    assert.equal(view.checkbox('子代理二').props.checked, true)
+    assert.equal(view.checkbox('工作区 A').props.checked, false)
+    assert.equal(Boolean(view.checkbox('工作区 A').props.indeterminate), false)
   } finally {
     view.restore()
   }

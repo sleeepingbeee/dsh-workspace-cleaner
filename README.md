@@ -60,7 +60,9 @@ cmd /c rmdir "$env:USERPROFILE\.dsh\profiles\<profile>\node_modules\dsh-workspac
 
 勾工作区就是把整块删掉，连同下面所有对话。勾对话只删那一条，但会带上它的子 agent 对话——子 agent 本身没有独立的工作区登记，它们靠会话头里的 `parentSession` 挂在发起它的对话下面。两种可以混选，确认一次，执行一次。
 
-如果只想清掉某条对话下面的子 agent，点那一行行尾的「全选子代理（N）」。这个按钮只勾子 agent，主对话不选，再点一次取消。要是整块工作区之前已经被勾上，插件会先取消工作区的勾选，让子 agent 单独生效。
+只有一个对话的工作区，勾选那条对话不会顺带勾上工作区（带子 agent 时也一样）：勾对话只删对话、留下空白工作区，想删工作区本身得直接勾工作区那一行。
+
+如果只想清掉某条对话下面的子 agent，点那一行行尾的「全选子代理（N）」。这个按钮只勾子 agent，主对话不选，再点一次取消。要是整块工作区之前已经被勾上，插件会先取消工作区的勾选，让子 agent 单独生效。如果这条对话本身已经勾选，子 agent 会随它一起删除，按钮会锁定，不能取消全选。
 
 其他几个顺手的地方：
 
@@ -68,7 +70,7 @@ cmd /c rmdir "$env:USERPROFILE\.dsh\profiles\<profile>\node_modules\dsh-workspac
 - 搜索框匹配工作区标题、路径、对话标题和 id。下面四个 chip（空对话 / 子代理 / 已归档 / 运行中）可以叠加，命中数实时显示，点「清空筛选」回到全量。
 - 带子对话的行默认收起，行首的 `›` 点开才显示。工作区标题前是文件夹图标加箭头，点一下收起整个工作区的对话，默认展开；文件夹图标随展开状态切换成打开或闭合，用的是 DSH 左侧栏同一套图标。搜索时会自动展开，命中不会被折叠挡住。
 - 「工作区排序」和「对话排序」是两个独立下拉，各自可选默认顺序、最近活跃、占用大小、名称，互不影响。
-- fork 出来的对话也缩进显示在原对话下面，但带「分叉」标注。它不代表从属关系，删原对话不会动 fork。
+- fork 出来的对话作为独立的一行显示，不再缩进，但仍带「分叉」标注。它不代表从属关系，删原对话不会动 fork。
 - 没有消息的对话显示成「空对话」，不再是「未命名对话」；只有首条提问、没有标题事件的，用提问内容当名字，标「首条提问」。
 
 确认框会列出工作区数、对话数、总字节数，遇到「运行中」或「默认工作区」还会再问一次。删除失败时，结果面板逐条给出原因。
@@ -78,15 +80,18 @@ cmd /c rmdir "$env:USERPROFILE\.dsh\profiles\<profile>\node_modules\dsh-workspac
 对选中的每条对话，按这个顺序来：
 
 ```text
-1. 归档并请求停止（只在对话运行中时）
-2. 删除磁盘上的东西
+1. 运行中的对话：取消当前回合、清空排队输入，等待 agent 空闲（最多 5 秒；停不下来就不删任何文件）
+2. 刷新并释放宿主内存里的会话条目（先 flush 日志，再 detach；宿主会触发 session/disposed → api-session/removed，并让持久化和投影缓存收尾）
+3. 删除磁盘上的东西
    ~/.dsh/sessions/<projectKey>/<会话目录>/session.v4.jsonl.zstd
    ~/.dsh/storages/session_projcache/sessions/<sessionId>.json（连同 .bak.*）
-3. 从工作区登记里摘掉这个 session id（detach，同时清理归档与置顶）
-4. 向界面广播 api-session/removed，让行立即消失
+4. 从工作区登记里摘掉这个 session id（detach，同时清理归档与置顶）
+5. 不在宿主内存里的冷会话，由插件补发 api-session/removed
 ```
 
-选中工作区时，上面 2~4 对它的每条对话各做一遍（包括子 agent），然后：
+第 2 步必须在删文件之前做：只要会话还挂在宿主的实时会话表里，`session.list` 就会继续返回它；刷新页面后侧栏会把它重新拉回来并归到「未分组」。释放之后宿主才知道它已经消失，正在运行的对话也不会再往已删日志里写入。
+
+选中工作区时，上面 1~4 对它的每条对话各做一遍（包括子 agent；先全部停止并释放，再删文件）。只要其中任一条没能停止或释放，整个工作区就保持原样并报告失败，不会删掉一部分再留下一条「未分组」的对话；全部释放成功后才会继续：
 
 ```text
 5. 删掉 storages/workspace.json 里该工作区那一行，以及 global.workspaceIds 里的 id
@@ -94,16 +99,17 @@ cmd /c rmdir "$env:USERPROFILE\.dsh\profiles\<profile>\node_modules\dsh-workspac
 7. 删掉只被它使用的 tables.environments 记录（DSH 0.2 起目录保存在环境里，一个工作区可以有多个文件夹）
 ```
 
-删空的 `sessions/<projectKey>/` 目录会被顺手移除。
+单独删除对话时，即使删到最后一个对话，也不会移除 `sessions/<projectKey>/` 目录：工作区登记和空目录都会保留，工作区会留作空白工作区。只有显式勾选并删除整个工作区时，才会在删完对话后顺手清理删空的 `sessions/<projectKey>/` 目录并移除工作区登记。
 
 | 勾选对象 | 磁盘与状态变化 |
 | --- | --- |
-| 一条对话 | 该会话在所有项目目录下的 `session.v4.jsonl.zstd` 日志目录；`storages/session_projcache/sessions/<id>.json`（含 `.bak.*`）；工作区登记里的 session id；归档与置顶列表里的 id；广播 `api-session/removed` |
-| 一个工作区 | 以上操作作用于它的每条对话（含子 agent）；删除 `storages/workspace.json` 中的工作区行与 `global.workspaceIds` 里的 id；默认工作区还要清 `defaultWorkspaceId`；删掉只属于它的环境记录（`tables.environments`） |
+| 一条对话 | 停止并释放宿主里的实时会话条目（flush → detach，由宿主广播 `api-session/removed`）；该会话在所有项目目录下的 `session.v4.jsonl.zstd` 日志目录；`storages/session_projcache/sessions/<id>.json`（含 `.bak.*`）；工作区登记里的 session id；归档与置顶列表里的 id；冷会话补发 `api-session/removed`。空的 `sessions/<projectKey>/` 目录和工作区登记保留，工作区成为空白工作区 |
+| 一个工作区 | 以上操作作用于它的每条对话（含子 agent）；删除 `storages/workspace.json` 中的工作区行与 `global.workspaceIds` 里的 id；默认工作区还要清 `defaultWorkspaceId`；删掉只属于它的环境记录（`tables.environments`）；清理删空的 `sessions/<projectKey>/` 目录 |
 
 ## 没删什么
 
 - 其他工作区和对话。
+- 单独删除对话后留下的空白工作区：工作区登记和空的 `sessions/<projectKey>/` 目录会保留，除非显式勾选并删除该工作区。
 - `~/.dsh` 下的其他文件：凭据、配置、profile、市场缓存，一概不碰。
 - 按内容哈希共享的附件（`attachments/v1`、`cache/attachments`）。同一个对象可能被多个对话引用，按会话删会误伤，所以留着。想彻底清空得自己确认没引用后手动删。
 - 插件本身和 DSH 本体。不升级，不改配置。
@@ -119,7 +125,8 @@ HTTP 接口只挂在 `/api/workspace-cleaner` 下，调用方必须是回环地�
 ## 已知限制
 
 - 删除不可撤销，没有回收站。要紧的数据先备份 `~/.dsh/sessions` 和 `~/.dsh/storages`。
-- 删除运行中的对话有风险：宿主还握着那条会话，下一次写入可能又把日志建出来。插件会二次确认并给出警告，最稳的做法是先结束对话再删。
+- 删除运行中的对话会先取消并等待 agent 空闲，再刷新并释放宿主里的会话条目，最后才删文件；如果 5 秒内停不下来，插件会拒绝删除并保留全部文件。最稳的做法仍是先结束对话再删。
+- 删除工作区时如果其中一条会话无法从宿主释放，插件会保留整个工作区、它的登记和全部文件，只报告失败。
 - 默认工作区可以删，DSH 之后可能重新初始化一个。插件同样要求二次确认。
 - 只在 Windows 11 + DSH 桌面版上验证过。代码只用 `node:fs` 和 `node:path`，路径编码做了跨平台处理，macOS / Linux 理论上能用，但没实测。
 
@@ -198,9 +205,12 @@ plugin_manager remove_bundle dsh-workspace-cleaner
 A few things that are easy to get wrong:
 
 - Deleting a workspace deletes its conversations; it never moves them into the default workspace.
-- Sub-agent conversations sit under the conversation that spawned them and go away with it. Forks are nested too but stay independent: they carry a fork badge and survive their source.
+- Deleting every conversation in a workspace leaves it as an empty workspace: the workspace registration and empty `sessions/<projectKey>/` directory stay. Explicitly deleting the workspace removes both.
+- Selecting the only conversation in a single-conversation workspace (with or without sub-agents) does not check the workspace checkbox; only clicking the workspace checkbox selects the workspace itself.
+- Sub-agent conversations sit under the conversation that spawned them and go away with it. Forks are listed as their own top-level rows and stay independent: they carry a fork badge and survive their source.
 - The delete removes the session log directory, the projection cache entry and the workspace registration. Content-addressed attachments shared with other conversations are kept on purpose.
-- The browser gets an `api-session/removed` event for every deleted conversation, so rows don't linger under "ungrouped" until the next restart.
+- A live conversation is cancelled, awaited until idle, then flushed and detached from the Host SessionStore before its files are deleted, so the Host list stops returning it and the sidebar does not keep it under "ungrouped" or bring it back on refresh. Cold conversations get an explicit `api-session/removed`. If a running agent does not stop within five seconds, nothing is deleted and the failure is reported.
+- Deleting a workspace is all-or-nothing when a conversation cannot be released from the Host SessionStore: the workspace registration and all of its files stay and the failure is reported.
 - Right-clicking a conversation in the sidebar shows a danger-styled **Delete conversation** item at the bottom, separated from Archive. It opens the same confirmation with title, conversation count, size, sub-agent and running-conversation notes, then reuses the same host route.
 - Empty workspaces can be selected and deleted; conversations without messages are labelled *empty* instead of *untitled*.
 

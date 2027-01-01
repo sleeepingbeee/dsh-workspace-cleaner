@@ -4,6 +4,43 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.4.2] - 2027-01-01
+
+### Removed
+
+- The sidebar context-menu `删除对话` / `Delete conversation` entry and its
+  confirmation overlay are removed. DSH 0.4.1-alpha.1 and newer provide their
+  own session deletion action; the plugin now contributes only the
+  `settings.section` page.
+
+### Changed
+
+- Session deletion now delegates to the Host `workspaceRegistry.deleteSession`
+  API. The Host releases live agents and sessions, deletes the JSONL session
+  logs, detaches workspace/archive/pin state, and broadcasts
+  `api-session/removed` itself under the DSH 0.4.1-alpha.2 event contract. The
+  plugin's old manual stop/release/detach/notify pipeline is gone; after a
+  successful official deletion the plugin only removes the remaining
+  projection cache files.
+- Sub-agent conversations can only be deleted together with the conversation
+  that created them. Selecting only sub-agents is rejected by the Host and
+  reported as a failure without deleting the parent, the children or any files.
+- Deleting a workspace calls the official API for each top-level conversation
+  (including forks; sub-agents are cascaded). If any conversation fails to
+  delete, conversations that already succeeded stay deleted, the workspace
+  registration and remaining files are kept, and the result reports the
+  partial deletion. It is no longer an all-or-nothing operation across roots.
+- DSH compatibility is declared in `engines.dsh` as `^0.4.1-alpha.2`; DSH
+  0.4.1-alpha.2 and later 0.4.x releases are supported, while earlier releases
+  and 0.5+ are refused.
+
+### Fixed
+
+- Projection cache files for a deleted conversation and all of its cascaded
+  sub-agents are cleaned up through the official deletion result, and the
+  plugin no longer emits duplicate `api-session/removed` events or touches
+  private Host session-store internals.
+
 ## [0.4.1] - 2027-01-01
 
 ### Changed

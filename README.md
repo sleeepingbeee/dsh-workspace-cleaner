@@ -30,7 +30,7 @@ DSH 自带的「移除工作区」只删登记，不删文件。会话目录还�
 
 ## 安装
 
-要求 Node.js 22 以上，以及带 Web UI 的 DSH（桌面版或 `dsh web`）。插件没有第三方依赖，也没有构建步骤，仓库根目录就是包。0.4.1 通过 `engines.dsh` 声明只兼容 `0.4.1-alpha.1` 之前的 DSH；从 DSH `0.4.1-alpha.1` 起请使用后续适配版本。
+要求 Node.js 22 以上，以及带 Web UI 的 DSH（桌面版或 `dsh web`）。插件没有第三方依赖，也没有构建步骤，仓库根目录就是包。0.4.2 通过 `engines.dsh` 声明兼容 `^0.4.1-alpha.2`，即 DSH 0.4.1-alpha.2 及 0.4.x 的后续版本；更早的 DSH（包括 0.4.1-alpha.1 之前）和 0.5 之后的版本都会被拒绝。
 
 ```bash
 # 从 npm
@@ -60,13 +60,15 @@ cmd /c rmdir "$env:USERPROFILE\.dsh\profiles\<profile>\node_modules\dsh-workspac
 
 勾工作区就是把整块删掉，连同下面所有对话。勾对话只删那一条，但会带上它的子 agent 对话——子 agent 本身没有独立的工作区登记，它们靠会话头里的 `parentSession` 挂在发起它的对话下面。两种可以混选，确认一次，执行一次。
 
+从 DSH 0.4.1-alpha.1 起，宿主官方删除接口要求子 agent 只能随创建它的对话一起删除。单独勾选子 agent 提交时会被宿主拒绝，界面会提示「子 agent 只能随创建它的对话一起删除，请勾选它所属的对话」，此时父对话和子 agent 都不会删。
+
 只有一个对话的工作区，勾选那条对话不会顺带勾上工作区（带子 agent 时也一样）：勾对话只删对话、留下空白工作区，想删工作区本身得直接勾工作区那一行。
 
-如果只想清掉某条对话下面的子 agent，点那一行行尾的「全选子代理（N）」。这个按钮只勾子 agent，主对话不选，再点一次取消。要是整块工作区之前已经被勾上，插件会先取消工作区的勾选，让子 agent 单独生效。如果这条对话本身已经勾选，子 agent 会随它一起删除，按钮会锁定，不能取消全选。
+行尾的「全选子代理（N）」按钮只勾子 agent，主对话不选，再点一次取消。要是整块工作区之前已经被勾上，插件会先取消工作区的勾选。如果这条对话本身已经勾选，子 agent 会随它一起删除，按钮会锁定，不能取消全选。注意在 DSH 0.4.1-alpha.2 上子 agent 不能脱离主对话单独删除：只勾子 agent 提交会被宿主拒绝，要清理子 agent 请连同它所属的对话一起勾选删除。
 
 其他几个顺手的地方：
 
-- 在左侧栏的对话目录里右键任一对话，菜单最下面有「删除对话」，用危险色显示，和上面的「归档会话」之间有一条分隔线。点了之后同样先弹确认框：列出对话标题、会删掉的对话条数和占用空间，下面还有子 agent 一并删除、对话正在运行的提示。确认后走的是和页面同一个接口，删完左侧那一行会马上消失。
+- 左侧栏的对话删除使用 DSH 原生菜单，本插件不再在右键菜单里添加「删除对话」，只保留「设置 → 工作区清理」页面。
 - 搜索框匹配工作区标题、路径、对话标题和 id。下面四个 chip（空对话 / 子代理 / 已归档 / 运行中）可以叠加，命中数实时显示，点「清空筛选」回到全量。
 - 带子对话的行默认收起，行首的 `›` 点开才显示。工作区标题前是文件夹图标加箭头，点一下收起整个工作区的对话，默认展开；文件夹图标随展开状态切换成打开或闭合，用的是 DSH 左侧栏同一套图标。搜索时会自动展开，命中不会被折叠挡住。
 - 「工作区排序」和「对话排序」是两个独立下拉，各自可选默认顺序、最近活跃、占用大小、名称，互不影响。
@@ -77,34 +79,37 @@ cmd /c rmdir "$env:USERPROFILE\.dsh\profiles\<profile>\node_modules\dsh-workspac
 
 ## 删了什么
 
-对选中的每条对话，按这个顺序来：
+删除对话委托给宿主的官方接口 `workspaceRegistry.deleteSession`，插件不再自己停止 agent 或拆宿主内存里的会话表。对选中的每个顶层对话：
 
 ```text
-1. 运行中的对话：取消当前回合、清空排队输入，等待 agent 空闲（最多 5 秒；停不下来就不删任何文件）
-2. 刷新并释放宿主内存里的会话条目（先 flush 日志，再 detach；宿主会触发 session/disposed → api-session/removed，并让持久化和投影缓存收尾）
-3. 删除磁盘上的东西
-   ~/.dsh/sessions/<projectKey>/<会话目录>/session.v4.jsonl.zstd
+1. 运行中的对话或默认工作区需要先确认（请求里带 force）
+2. 调用 Host 的 workspaceRegistry.deleteSession(rootId)：
+   停止并释放该对话及其子 agent 的实时 agent/会话与写句柄；删除会话日志
+   ~/.dsh/sessions/<projectKey>/<会话目录>/；从工作区登记里摘掉这些 session id
+   （detach，同时清理归档与置顶）；由宿主广播 api-session/removed
+3. 插件清理这次删除返回的所有 session id 的投影缓存文件
    ~/.dsh/storages/session_projcache/sessions/<sessionId>.json（连同 .bak.*）
-4. 从工作区登记里摘掉这个 session id（detach，同时清理归档与置顶）
-5. 不在宿主内存里的冷会话，由插件补发 api-session/removed
 ```
 
-第 2 步必须在删文件之前做：只要会话还挂在宿主的实时会话表里，`session.list` 就会继续返回它；刷新页面后侧栏会把它重新拉回来并归到「未分组」。释放之后宿主才知道它已经消失，正在运行的对话也不会再往已删日志里写入。
+官方接口会保证「先释放、后删日志」的顺序，并让持久化、投影缓存和远端事件都按 DSH 0.4.1-alpha.2 的契约收尾，所以删完左侧栏不会残留「未分组」，刷新页面也不会复活。以前插件自己 archive/cancel/detach/手动 emit 的做法在新版事件语义下已经不可靠，已全部移除。
 
-选中工作区时，上面 1~4 对它的每条对话各做一遍（包括子 agent；先全部停止并释放，再删文件）。只要其中任一条没能停止或释放，整个工作区就保持原样并报告失败，不会删掉一部分再留下一条「未分组」的对话；全部释放成功后才会继续：
+选中工作区时，会对它的每个顶层对话各调用一次官方 `deleteSession`（包括 fork 作为独立顶层对话；子 agent 由官方随各自父对话级联删除）。全部成功后才会继续：
 
 ```text
+4. 清理删空的 sessions/<projectKey>/ 目录
 5. 删掉 storages/workspace.json 里该工作区那一行，以及 global.workspaceIds 里的 id
 6. 如果它是默认工作区，把 defaultWorkspaceId 也清掉
 7. 删掉只被它使用的 tables.environments 记录（DSH 0.2 起目录保存在环境里，一个工作区可以有多个文件夹）
 ```
 
+如果其中某个顶层对话删除失败，已经成功的对话保持已删除（官方单个对话删除是原子的），失败的对话和文件保留，整个工作区登记以及空的 `sessions/<projectKey>/` 目录也保留，结果面板会列出失败原因并提示「只有部分对话被删除，工作区登记予以保留」。
+
 单独删除对话时，即使删到最后一个对话，也不会移除 `sessions/<projectKey>/` 目录：工作区登记和空目录都会保留，工作区会留作空白工作区。只有显式勾选并删除整个工作区时，才会在删完对话后顺手清理删空的 `sessions/<projectKey>/` 目录并移除工作区登记。
 
 | 勾选对象 | 磁盘与状态变化 |
 | --- | --- |
-| 一条对话 | 停止并释放宿主里的实时会话条目（flush → detach，由宿主广播 `api-session/removed`）；该会话在所有项目目录下的 `session.v4.jsonl.zstd` 日志目录；`storages/session_projcache/sessions/<id>.json`（含 `.bak.*`）；工作区登记里的 session id；归档与置顶列表里的 id；冷会话补发 `api-session/removed`。空的 `sessions/<projectKey>/` 目录和工作区登记保留，工作区成为空白工作区 |
-| 一个工作区 | 以上操作作用于它的每条对话（含子 agent）；删除 `storages/workspace.json` 中的工作区行与 `global.workspaceIds` 里的 id；默认工作区还要清 `defaultWorkspaceId`；删掉只属于它的环境记录（`tables.environments`）；清理删空的 `sessions/<projectKey>/` 目录 |
+| 一条对话 | 调用宿主 `deleteSession`：停止并释放实时 agent/会话、删除会话日志目录、从工作区登记摘掉 session id、清理归档与置顶，并由宿主广播 `api-session/removed`；级联子 agent 同样处理；插件再清理这些会话的 `storages/session_projcache/sessions/<id>.json`（含 `.bak.*`）。空的 `sessions/<projectKey>/` 目录和工作区登记保留，工作区成为空白工作区 |
+| 一个工作区 | 对它的每个顶层对话（含 fork）调用宿主 `deleteSession`，按上面一条处理每条对话及其子 agent；全部成功后删除 `storages/workspace.json` 中的工作区行与 `global.workspaceIds` 里的 id、默认工作区的 `defaultWorkspaceId`、只属于它的环境记录（`tables.environments`），并清理删空的 `sessions/<projectKey>/` 目录。若某条对话删除失败，已成功的保持已删除，工作区登记保留并报告部分失败 |
 
 ## 没删什么
 
@@ -120,13 +125,14 @@ HTTP 接口只挂在 `/api/workspace-cleaner` 下，调用方必须是回环地�
 
 插件不联网，不上传任何东西。读取清单只用于渲染页面：会话头里的时间、父会话、有没有标题，目录大小，项目缓存文件。消息正文不解析。
 
-删除只能由人在设置页面或左侧栏右键菜单里触发。agent 侧没有暴露删除工具。
+删除只能由人在设置页「工作区清理」里触发（左侧栏的删除使用 DSH 原生菜单，不属于本插件）。agent 侧没有暴露删除工具。
 
 ## 已知限制
 
 - 删除不可撤销，没有回收站。要紧的数据先备份 `~/.dsh/sessions` 和 `~/.dsh/storages`。
-- 删除运行中的对话会先取消并等待 agent 空闲，再刷新并释放宿主里的会话条目，最后才删文件；如果 5 秒内停不下来，插件会拒绝删除并保留全部文件。最稳的做法仍是先结束对话再删。
-- 删除工作区时如果其中一条会话无法从宿主释放，插件会保留整个工作区、它的登记和全部文件，只报告失败。
+- 删除对话走宿主官方流程；运行中或还有后台任务的会话如果在宿主的释放等待时间内没有停下来，会拒绝删除并报告失败，文件和登记保持原样。最稳的做法仍是先结束对话再删。
+- 子 agent 不能单独删除，只能随创建它的对话一起删除；这是 DSH 0.4.1-alpha.1 起宿主官方接口的限制。只勾选子 agent 提交会失败且不删除任何东西。
+- 删除工作区是逐个顶层对话删除，不是跨对话的原子事务。某条对话失败时，已经删除的对话不会恢复，失败对话及其文件、工作区登记和空项目目录保留，结果面板会提示部分删除。
 - 默认工作区可以删，DSH 之后可能重新初始化一个。插件同样要求二次确认。
 - 只在 Windows 11 + DSH 桌面版上验证过。代码只用 `node:fs` 和 `node:path`，路径编码做了跨平台处理，macOS / Linux 理论上能用，但没实测。
 
@@ -207,11 +213,11 @@ A few things that are easy to get wrong:
 - Deleting a workspace deletes its conversations; it never moves them into the default workspace.
 - Deleting every conversation in a workspace leaves it as an empty workspace: the workspace registration and empty `sessions/<projectKey>/` directory stay. Explicitly deleting the workspace removes both.
 - Selecting the only conversation in a single-conversation workspace (with or without sub-agents) does not check the workspace checkbox; only clicking the workspace checkbox selects the workspace itself.
-- Sub-agent conversations sit under the conversation that spawned them and go away with it. Forks are listed as their own top-level rows and stay independent: they carry a fork badge and survive their source.
+- Sub-agent conversations sit under the conversation that spawned them and go away with it. On DSH 0.4.1-alpha.2 a sub-agent cannot be deleted while the conversation that created it still exists: selecting only sub-agents and deleting is rejected by the Host with a clear message, and neither parent nor children are removed. Forks are listed as their own top-level rows and stay independent: they carry a fork badge and survive their source.
 - The delete removes the session log directory, the projection cache entry and the workspace registration. Content-addressed attachments shared with other conversations are kept on purpose.
-- A live conversation is cancelled, awaited until idle, then flushed and detached from the Host SessionStore before its files are deleted, so the Host list stops returning it and the sidebar does not keep it under "ungrouped" or bring it back on refresh. Cold conversations get an explicit `api-session/removed`. If a running agent does not stop within five seconds, nothing is deleted and the failure is reported.
-- Deleting a workspace is all-or-nothing when a conversation cannot be released from the Host SessionStore: the workspace registration and all of its files stay and the failure is reported.
-- Right-clicking a conversation in the sidebar shows a danger-styled **Delete conversation** item at the bottom, separated from Archive. It opens the same confirmation with title, conversation count, size, sub-agent and running-conversation notes, then reuses the same host route.
+- Session deletion is delegated to the Host `workspaceRegistry.deleteSession` API: the Host releases live agents/sessions, deletes the session log directories, detaches the sessions from workspaces/archives/pins, and broadcasts `api-session/removed` itself (DSH 0.4.1-alpha.2 semantics). The plugin no longer keeps its own stop/release/detach/notify pipeline; it only removes the leftover projection cache files for the deleted session ids. If the Host cannot release a running conversation within its timeout, nothing is deleted and the failure is reported.
+- Deleting a workspace calls the official API for each top-level conversation (forks included; sub-agents are cascaded by the Host). If every conversation succeeds, the plugin removes the workspace registration, its environment records and now-empty project directories. If one fails, conversations that already succeeded stay deleted, the remaining files and workspace registration are kept, and the result reports a partial deletion.
+- The sidebar no longer gets a plugin-provided **Delete conversation** context-menu item or confirmation overlay. Use DSH's own sidebar deletion or the Settings → Workspace Cleaner page.
 - Empty workspaces can be selected and deleted; conversations without messages are labelled *empty* instead of *untitled*.
 
 ```bash
@@ -219,7 +225,7 @@ plugin_manager install_bundle dsh-workspace-cleaner
 plugin_manager install_bundle github:sleeepingbeee/dsh-workspace-cleaner
 ```
 
-Restart DSH once after the first install. Node.js 22+, no runtime dependencies. Version 0.4.1 declares DSH compatibility `<0.4.1-alpha.1` in `engines.dsh`; on DSH 0.4.1-alpha.1 or newer install the following compatibility release instead. MIT. Third-party plugin, not affiliated with DeepSeek.
+Restart DSH once after the first install. Node.js 22+, no runtime dependencies. Version 0.4.2 declares DSH compatibility `^0.4.1-alpha.2` in `engines.dsh` (DSH 0.4.1-alpha.2 and later 0.4.x releases; earlier releases and 0.5+ are refused). MIT. Third-party plugin, not affiliated with DeepSeek.
 
 ## License
 

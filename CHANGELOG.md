@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.4.1] - 2027-01-01
+
+### Changed
+
+- Declare DSH compatibility in `package.json` via `engines.dsh`
+  (`<0.4.1-alpha.1`). DSH 0.4.1-alpha.1 and newer now refuse this release
+  because its session deletion and event contract changed there; upgrade to
+  the following compatibility release for DSH 0.4.1-alpha.2 and newer.
+
 ## [0.4.0] - 2026-12-31
 
 ### Changed

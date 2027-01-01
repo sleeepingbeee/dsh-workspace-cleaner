@@ -30,7 +30,7 @@ DSH 自带的「移除工作区」只删登记，不删文件。会话目录还�
 
 ## 安装
 
-要求 Node.js 22 以上，以及带 Web UI 的 DSH（桌面版或 `dsh web`）。插件没有第三方依赖，也没有构建步骤，仓库根目录就是包。
+要求 Node.js 22 以上，以及带 Web UI 的 DSH（桌面版或 `dsh web`）。插件没有第三方依赖，也没有构建步骤，仓库根目录就是包。0.4.1 通过 `engines.dsh` 声明只兼容 `0.4.1-alpha.1` 之前的 DSH；从 DSH `0.4.1-alpha.1` 起请使用后续适配版本。
 
 ```bash
 # 从 npm
@@ -219,7 +219,7 @@ plugin_manager install_bundle dsh-workspace-cleaner
 plugin_manager install_bundle github:sleeepingbeee/dsh-workspace-cleaner
 ```
 
-Restart DSH once after the first install. Node.js 22+, no runtime dependencies. MIT. Third-party plugin, not affiliated with DeepSeek.
+Restart DSH once after the first install. Node.js 22+, no runtime dependencies. Version 0.4.1 declares DSH compatibility `<0.4.1-alpha.1` in `engines.dsh`; on DSH 0.4.1-alpha.1 or newer install the following compatibility release instead. MIT. Third-party plugin, not affiliated with DeepSeek.
 
 ## License
 

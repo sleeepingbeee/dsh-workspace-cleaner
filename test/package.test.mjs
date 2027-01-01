@@ -27,6 +27,8 @@ test('package.json parses and has no BOM', () => {
   const manifest = JSON.parse(file.text)
   assert.equal(manifest.name, 'dsh-workspace-cleaner')
   assert.equal(typeof manifest.version, 'string')
+  assert.equal(manifest.engines.node, '>=22')
+  assert.equal(manifest.engines.dsh, '<0.4.1-alpha.1')
   assert.equal(manifest.dsh.bundle.patch, './cordis.patch.yml')
   assert.deepEqual(manifest.dsh.client.inject, ['@deepseek-ai/dsh-client-ui-slots'])
   assert.equal(manifest.dsh.client.platform, 'web')

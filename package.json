@@ -1,6 +1,6 @@
 {
   "name": "dsh-workspace-cleaner",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "A DSH Web UI plugin that lists every workspace and conversation in the current profile and deletes the checked ones together with their logs, projection caches and registrations.",
   "license": "MIT",
   "repository": {
@@ -40,7 +40,8 @@
     "cleanup"
   ],
   "engines": {
-    "node": ">=22"
+    "node": ">=22",
+    "dsh": "<0.4.1-alpha.1"
   },
   "publishConfig": {
     "access": "public"
